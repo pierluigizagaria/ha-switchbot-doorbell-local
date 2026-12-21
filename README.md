@@ -1,3 +1,5 @@
+<img src="custom_components/switchbot_doorbell_local/brand/icon.png" width="88" alt="SwitchBot Video Doorbell (Local)">
+
 # SwitchBot Video Doorbell (Local) for Home Assistant
 
 Local integration for the **SwitchBot Smart Video Doorbell with indoor monitor**.
@@ -64,13 +66,23 @@ The protocol is documented in [docs/PROTOCOL.md](docs/PROTOCOL.md).
    The integration filters out the outdoor unit and other SwitchBot products. If
    the monitor is missing, scan again or enter its Bluetooth address manually.
    The IP is detected automatically unless you specify one during manual setup.
-5. Choose **Use SwitchBot account** to request this monitor's key over the internet.
-   The integration discards the email and password after the request. If you already
-   have the key, **Enter Bluetooth key ID and key** works offline. Use the two-digit
-   hexadecimal ID and the 32-digit hexadecimal key for that monitor.
+5. Choose a method to obtain the monitor's Bluetooth key. The choices follow
+   [SwitchBot Bluetooth in Home Assistant](https://www.home-assistant.io/integrations/switchbot/).
+   - **Sign in with SwitchBot (OAuth, recommended)** opens SwitchBot's authorization
+     page. Enter credentials only there. This uses the SwitchBot OAuth provider
+     bundled with compatible Home Assistant versions. The grant is used during
+     setup only. Older versions without this provider omit the option.
+   - **Use email and password** requests the key once with a SwitchBot account.
+     For third-party sign-in, choose OAuth instead.
+   - **Enter Bluetooth key manually** works offline. Use the two-digit hexadecimal
+     ID and the 32-digit hexadecimal key for that monitor.
 6. Repeat for each kit. The last two bytes of the Bluetooth address appear in the
    device name. Each monitor has its own camera, events and sensors. Home Assistant
-   saves the BLE key in the config entry, so keep backups private.
+   saves the BLE key in the config entry, so keep backups private. The integration
+   does not save account credentials or OAuth tokens.
+
+Doorbell Companion signs in to Home Assistant separately. SwitchBot authorization
+does not restrict Doorbell Companion's Home Assistant permissions.
 
 For the first test, check **Connected to monitor**, press the doorbell, and verify
 the **Doorbell** event and camera on the device page. Open the live view during
@@ -105,7 +117,8 @@ python -m pytest
 ```
 
 Run an isolated Home Assistant smoke test with two simulated monitors from the
-repository root. This checks account and manual setup, event isolation, FFmpeg and unload.
+repository root. This checks discovery, manual setup, simulated account and OAuth
+responses, event isolation, FFmpeg and unload.
 
 ```sh
 docker run --rm --network none --entrypoint python \

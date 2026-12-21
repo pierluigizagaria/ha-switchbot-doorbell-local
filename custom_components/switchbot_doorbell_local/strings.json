@@ -10,10 +10,11 @@
       },
       "key_source": {
         "title": "Monitor {suffix}",
-        "description": "How would you like to provide the Bluetooth key? Account access is only used during setup.",
+        "description": "With OAuth you sign in on SwitchBot's website without entering your password in Home Assistant. After setup the monitor works locally.",
         "menu_options": {
-          "account": "Use SwitchBot account",
-          "manual_key": "Enter Bluetooth key ID and key"
+          "oauth_login": "Sign in with SwitchBot (OAuth, recommended)",
+          "account": "Use email and password",
+          "manual_key": "Enter Bluetooth key manually"
         }
       },
       "manual_key": {
@@ -46,6 +47,10 @@
           "user": "Scan again",
           "manual_address": "Enter Bluetooth address manually"
         }
+      },
+      "auth": {
+        "title": "Sign in with SwitchBot",
+        "description": "Finish signing in in the SwitchBot window."
       }
     },
     "error": {
@@ -61,7 +66,14 @@
     },
     "abort": {
       "already_configured": "This monitor is already configured",
-      "not_supported": "This device is not a compatible indoor monitor."
+      "not_supported": "This device is not a compatible indoor monitor.",
+      "key_unavailable": "Could not retrieve a valid key. Check that the monitor is linked to this account or enter the key manually.",
+      "oauth_unavailable": "This Home Assistant version does not support SwitchBot OAuth.",
+      "ble_not_found": "No Bluetooth adapter or proxy can see the monitor",
+      "ble_refused": "The monitor refused the Bluetooth key",
+      "no_monitor_ip": "The monitor did not report a valid IP address. Start setup again and enter the monitor IP address.",
+      "cannot_connect": "The monitor did not accept the secondary-monitor connection",
+      "unknown": "Unexpected error"
     },
     "flow_title": "SwitchBot Video Doorbell ({suffix})"
   },
@@ -122,7 +134,7 @@
   "selector": {
     "monitor": {
       "options": {
-        "manual": "Enter Bluetooth address manually"
+        "manual": "Manual"
       }
     }
   }

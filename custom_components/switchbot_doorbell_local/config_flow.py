@@ -17,10 +17,12 @@ except ImportError:  # Older Home Assistant releases
     import voluptuous as vol
 
 from homeassistant.components import bluetooth
-from homeassistant.config_entries import ConfigFlow, ConfigFlowResult, OptionsFlow
-from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_USERNAME
+from homeassistant.components.application_credentials import ClientCredential
+from homeassistant.config_entries import ConfigFlowResult, OptionsFlow
+from homeassistant.const import CONF_ACCESS_TOKEN, CONF_HOST, CONF_PASSWORD, CONF_TOKEN, CONF_USERNAME
 from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.config_entry_oauth2_flow import AbstractOAuth2FlowHandler
 from homeassistant.helpers.selector import (
     NumberSelector,
     NumberSelectorConfig,
@@ -43,6 +45,14 @@ from .const import (
 )
 from .protocol.blekey import BleKeyError, fetch_repeater_info
 from .protocol.handshake import HandshakeError, handshake
+
+try:
+    from homeassistant.components.switchbot.application_credentials import (
+        async_get_auth_implementation as switchbot_oauth,
+    )
+    from homeassistant.components.switchbot.const import OAUTH_CLIENT_ID
+except ImportError:  # Older Core versions lack the SwitchBot OAuth provider.
+    switchbot_oauth = None
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -76,14 +86,20 @@ def _random_repeater_mac() -> str:
     return ":".join(f"{b:02X}" for b in mac)
 
 
-class DoorbellConfigFlow(ConfigFlow, domain=DOMAIN):
+class DoorbellConfigFlow(AbstractOAuth2FlowHandler, domain=DOMAIN):
     """Set up the doorbell kit as a local secondary monitor."""
 
     VERSION = 1
+    DOMAIN = DOMAIN
 
     def __init__(self) -> None:
+        super().__init__()
         self._data: dict[str, Any] = {}
         self._monitors: list[str] = []
+
+    @property
+    def logger(self) -> logging.Logger:
+        return _LOGGER
 
     @staticmethod
     @callback
@@ -133,7 +149,7 @@ class DoorbellConfigFlow(ConfigFlow, domain=DOMAIN):
             {"value": address, "label": f"SwitchBot Video Doorbell ({address[-5:]})"}
             for address in self._monitors
         ]
-        choices.append({"value": "manual", "label": "manual"})
+        choices.append({"value": "manual", "label": "Manual"})
         return self.async_show_form(
             step_id="user",
             data_schema=vol.Schema({
@@ -173,11 +189,41 @@ class DoorbellConfigFlow(ConfigFlow, domain=DOMAIN):
         return await self.async_step_key_source()
 
     async def async_step_key_source(self, user_input=None) -> ConfigFlowResult:
+        methods = ["account", "manual_key"]
+        if switchbot_oauth and hasattr(SwitchbotLock, "async_retrieve_encryption_key_by_token"):
+            methods.insert(0, "oauth_login")
         return self.async_show_menu(
             step_id="key_source",
-            menu_options=["account", "manual_key"],
+            menu_options=methods,
             description_placeholders={"suffix": self._data[CONF_BLE_ADDRESS][-5:]},
         )
+
+    async def async_step_oauth_login(self, user_input=None) -> ConfigFlowResult:
+        """Ask HA's built-in SwitchBot provider for a fresh browser authorization."""
+        if switchbot_oauth is None:
+            return self.async_abort(reason="oauth_unavailable")
+        self.flow_impl = await switchbot_oauth(
+            self.hass, DOMAIN, ClientCredential(OAUTH_CLIENT_ID, "", name="SwitchBot")
+        )
+        return await self.async_step_auth()
+
+    async def async_oauth_create_entry(self, data: dict[str, Any]) -> ConfigFlowResult:
+        """Use the grant only for this monitor. Persist neither tokens nor the callback."""
+        self.external_data = None
+        token = data[CONF_TOKEN].get(CONF_ACCESS_TOKEN)
+        if not isinstance(token, str) or not token:
+            return self.async_abort(reason="oauth_error")
+        try:
+            async with asyncio.timeout(30):
+                details = await SwitchbotLock.async_retrieve_encryption_key_by_token(
+                    async_get_clientsession(self.hass), self._data[CONF_BLE_ADDRESS], token
+                )
+        except SwitchbotAuthenticationError:
+            return self.async_abort(reason="oauth_unauthorized")
+        except Exception as err:  # noqa: BLE001 - never include provider responses in logs
+            _LOGGER.debug("SwitchBot OAuth key request failed (%s)", type(err).__name__)
+            return self.async_abort(reason="key_unavailable")
+        return await self._validate_and_create(details, "oauth_login")
 
     async def async_step_manual_key(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         if user_input is not None:
@@ -218,35 +264,42 @@ class DoorbellConfigFlow(ConfigFlow, domain=DOMAIN):
         )
 
     async def _validate_and_create(self, details: dict, step: str) -> ConfigFlowResult:
-        form = self._account_form if step == "account" else self._manual_form
+        def fail(reason: str) -> ConfigFlowResult:
+            if step == "oauth_login":
+                return self.async_abort(reason=reason)
+            form = self._account_form if step == "account" else self._manual_form
+            return form({"base": reason})
+
         key_id = details.get(CONF_KEY_ID) if isinstance(details, dict) else None
         enc = details.get(CONF_ENCRYPTION_KEY) if isinstance(details, dict) else None
         if not (
             isinstance(key_id, str) and re.fullmatch(r"[0-9a-fA-F]{2}", key_id.strip())
             and isinstance(enc, str) and re.fullmatch(r"[0-9a-fA-F]{32}", enc.strip())
         ):
-            return form({"base": "account_failed" if step == "account" else "invalid_key_format"})
+            if step == "oauth_login":
+                return fail("key_unavailable")
+            return fail("account_failed" if step == "account" else "invalid_key_format")
         key_id, enc = key_id.strip().lower(), enc.strip().lower()
         address = self._data[CONF_BLE_ADDRESS]
         ble_device = bluetooth.async_ble_device_from_address(
             self.hass, address, connectable=True
         )
         if ble_device is None:
-            return form({"base": "ble_not_found"})
+            return fail("ble_not_found")
         repeater_mac = _random_repeater_mac()
         try:
             info = await fetch_repeater_info(ble_device, key_id, enc)
             host = self._data[CONF_HOST] or _monitor_ip(info.master_ip)
             if not host:
-                return form({"base": "no_monitor_ip"})
+                return fail("no_monitor_ip")
             await handshake(host, info.key, bytes.fromhex(repeater_mac.replace(":", "")))
         except BleKeyError:
-            return form({"base": "ble_refused"})
+            return fail("ble_refused")
         except (HandshakeError, OSError):
-            return form({"base": "cannot_connect"})
+            return fail("cannot_connect")
         except Exception as err:  # noqa: BLE001
             _LOGGER.error("Monitor validation failed (%s)", type(err).__name__)
-            return form({"base": "unknown"})
+            return fail("unknown")
         return self.async_create_entry(
             title=f"SwitchBot Video Doorbell ({address[-5:]})",
             data={

@@ -5,6 +5,7 @@ from pathlib import Path
 import shutil
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
+from urllib.parse import parse_qs, urlsplit
 
 from aiohttp.resolver import ThreadedResolver
 from homeassistant import bootstrap, loader
@@ -65,7 +66,7 @@ async def check_second_monitor(hass, cf, first, first_ring):
     fid = step["flow_id"]
     assert listed_choices(step) == [SECOND, "manual"]
     step = await flow.async_configure(fid, {"ble_address": SECOND})
-    assert step["menu_options"][0] == "account"
+    assert step["menu_options"] == ["oauth_login", "account", "manual_key"]
     step = await flow.async_configure(fid, {"next_step_id": "account"})
     assert step["step_id"] == "account"
     login = {"username": "demo@example.invalid", "password": "test-only"}
@@ -110,6 +111,56 @@ async def check_second_monitor(hass, cf, first, first_ring):
     assert hass.states.get(first_ring.entity_id).state == "unknown"
     assert await hass.config_entries.async_unload(entry.entry_id)
     print("PASS: simulated account, retries, automatic IP, duplicate prevention, two independent kits")
+
+
+async def check_oauth(hass, cf):
+    """Use Core's actual SwitchBot authorize URL with a simulated callback and cloud."""
+    from homeassistant.components.switchbot import application_credentials as provider
+    from homeassistant.helpers.config_entry_oauth2_flow import MY_AUTH_CALLBACK_PATH
+    from switchbot import OAUTH_AUTHORIZE_URL
+
+    flow = hass.config_entries.flow
+    address = "02:00:00:00:00:CD"
+
+    async def open_browser():
+        step = await flow.async_init(
+            DOMAIN, context={"source": "bluetooth"}, data=advertisement(address, b"\x3a\x00\x00")
+        )
+        fid = step["flow_id"]
+        await flow.async_configure(fid, {"ble_address": address})
+        step = await flow.async_configure(fid, {"next_step_id": "oauth_login"})
+        assert step["type"] == "external"
+        url = urlsplit(step["url"])
+        assert url.scheme == "https" and url.netloc == urlsplit(OAUTH_AUTHORIZE_URL).netloc
+        params = parse_qs(url.query)
+        assert params["redirect_uri"] == [MY_AUTH_CALLBACK_PATH] and params["state"]
+        return fid
+
+    fid = await open_browser()
+    await flow.async_configure(fid, {"error": "access_denied"})
+    assert (await flow.async_configure(fid))["reason"] == "user_rejected_authorize"
+    with (
+        patch.object(provider, "exchange_oauth_code", AsyncMock(return_value={
+            "access_token": "simulated", "refresh_token": "discard", "expires_in": 300,
+        })),
+        patch.object(cf.SwitchbotLock, "async_retrieve_encryption_key_by_token", AsyncMock(
+            return_value={"key_id": "03", "encryption_key": "cc" * 16}
+        )) as get_key,
+    ):
+        fid = await open_browser()
+        step = await flow.async_configure(fid, {
+            "code": "simulated-code", "state": {"redirect_uri": MY_AUTH_CALLBACK_PATH},
+        })
+        assert step["type"] == "external_done"
+        step = await flow.async_configure(fid)
+        assert step["type"] == "create_entry"
+        await hass.async_block_till_done()
+        entry = step["result"]
+        assert get_key.await_args.args[1:] == (address, "simulated")
+        assert entry.unique_id == address
+        assert set(entry.data) == {"ble_address", "host", "key_id", "encryption_key", "repeater_mac"}
+        assert await hass.config_entries.async_unload(entry.entry_id)
+    print("PASS: SwitchBot OAuth URL, rejection, simulated grant and local-only entry")
 
 
 async def check_snapshot(hub):
@@ -196,6 +247,7 @@ async def main():
             assert camera.device_id and camera.device_id == ring.device_id
             assert DoorbellCamera(hub).camera_entity_capabilities.two_way_audio
             await check_second_monitor(hass, cf, entry, ring)
+            await check_oauth(hass, cf)
             events = []
             hass.bus.async_listen(f"{DOMAIN}_ring", events.append)
             hub.bridge.client._set_connected(True)

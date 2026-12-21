@@ -10,10 +10,11 @@
       },
       "key_source": {
         "title": "Monitor {suffix}",
-        "description": "Come vuoi configurare la chiave Bluetooth? L'account serve solo durante la configurazione.",
+        "description": "Con OAuth accedi sul sito SwitchBot senza inserire la password in Home Assistant. Dopo la configurazione il monitor funziona in locale.",
         "menu_options": {
-          "account": "Usa l'account SwitchBot",
-          "manual_key": "Inserisci ID e chiave Bluetooth"
+          "oauth_login": "Accedi con SwitchBot (OAuth, consigliato)",
+          "account": "Usa email e password",
+          "manual_key": "Inserisci la chiave Bluetooth"
         }
       },
       "manual_key": {
@@ -46,6 +47,10 @@
           "user": "Cerca di nuovo",
           "manual_address": "Inserisci l'indirizzo Bluetooth"
         }
+      },
+      "auth": {
+        "title": "Accedi con SwitchBot",
+        "description": "Completa l'accesso nella finestra di SwitchBot."
       }
     },
     "error": {
@@ -61,7 +66,14 @@
     },
     "abort": {
       "already_configured": "Questo monitor è già configurato",
-      "not_supported": "Il dispositivo non è un monitor interno compatibile."
+      "not_supported": "Il dispositivo non è un monitor interno compatibile.",
+      "key_unavailable": "Chiave non disponibile. Verifica che il monitor sia associato a questo account o inserisci la chiave manualmente.",
+      "oauth_unavailable": "Questa versione di Home Assistant non supporta l'accesso OAuth di SwitchBot.",
+      "ble_not_found": "Nessun adattatore o proxy Bluetooth vede il monitor",
+      "ble_refused": "Il monitor ha rifiutato la chiave Bluetooth",
+      "no_monitor_ip": "Il monitor non ha fornito un IP valido. Ripeti la configurazione indicando il suo IP.",
+      "cannot_connect": "Il monitor non ha accettato la connessione da monitor secondario",
+      "unknown": "Errore inatteso"
     },
     "flow_title": "SwitchBot Video Doorbell ({suffix})"
   },
@@ -122,7 +134,7 @@
   "selector": {
     "monitor": {
       "options": {
-        "manual": "Inserisci l'indirizzo Bluetooth"
+        "manual": "Manuale"
       }
     }
   }
