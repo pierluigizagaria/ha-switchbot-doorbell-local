@@ -1,0 +1,109 @@
+# SwitchBot Video Doorbell (Local) for Home Assistant
+
+Local integration for the **SwitchBot Smart Video Doorbell with indoor monitor**.
+Home Assistant joins the kit as a **secondary monitor**, the role the monitor's own
+firmware offers to extra indoor screens, and gets:
+
+- **ring events**, ~1 s after the press (event entity with the `doorbell` device class)
+- **live video** (H.264 640×360) and **doorbell audio**
+- **two-way audio**: your voice is played by the doorbell speaker
+- call state, motion / person, battery
+
+No SwitchBot cloud at runtime, no Camera Account / RTSP set-up on the device, no extra
+hardware: only Home Assistant's Bluetooth (adapter or ESPHome proxy) and Wi‑Fi.
+
+This is an experimental integration. The bridge has been tested with a real kit.
+Full end-to-end testing with [Doorbell Companion](https://github.com/Niek/doorbell-companion)
+is still in progress. For discovery,
+the camera and the doorbell event live on the same device.
+
+> Unofficial project, not affiliated with or endorsed by SwitchBot / Wonderlabs.
+> It talks to your own device on your own network.
+
+## How it works
+
+```
+doorbell ──Wi‑Fi──> indoor monitor (master) ──KCP/UDP 43210──> Home Assistant (secondary)
+                                                                  │
+                                    local RTSP + ONVIF backchannel ▼
+                                    go2rtc ──WebRTC──> HA frontend / Doorbell Companion
+```
+
+1. Over Bluetooth, using the monitor's encrypted SwitchBot BLE channel, the integration asks
+   the monitor for a *secondary-monitor key* (needed again only after the monitor reboots).
+2. It performs the secondary handshake (TCP 1600, AES-128-CBC) and keeps three KCP channels open.
+3. It republishes the media as a local RTSP stream with an ONVIF audio backchannel that
+   Home Assistant's built-in go2rtc turns into WebRTC, including talk-back.
+
+The protocol is documented in [docs/PROTOCOL.md](docs/PROTOCOL.md).
+
+## Requirements
+
+- Home Assistant 2026.4 or newer, with the built-in go2rtc (default).
+- A Bluetooth adapter or ESPHome Bluetooth proxy within range of the indoor monitor.
+- The monitor's IP address (give it a DHCP reservation) and its Bluetooth address.
+- The monitor's BLE **key id** and **encryption key**. Either enter them, or let the
+  integration fetch them once from your SwitchBot account (the password is not stored).
+- For talk-back, use a Home Assistant version with **Settings → System → Labs →
+  Two-way audio** (tested capability on Core 2026.12.3). Enable it, use WebRTC,
+  and grant the client microphone permission.
+
+## Installation
+
+1. Open **Settings → Marketplace** (HACS on older versions).
+2. Add `https://github.com/pierluigizagaria/ha-switchbot-doorbell-local` as a
+   custom repository of type **Integration** and install it. Alternatively, copy
+   `custom_components/switchbot_doorbell_local` into `config/custom_components`.
+3. Restart Home Assistant Core, then open **Settings → Devices & services → Add
+   integration → SwitchBot Video Doorbell (Local)**.
+4. Enter the indoor monitor's IP and Bluetooth address, then choose the key source.
+   The integration stores the monitor's BLE key in the Home Assistant config entry.
+   Keep backups private.
+
+For the first test, check **Connected to monitor**, press the doorbell, and verify
+the **Doorbell** event and camera on the device page. Open the live view during
+the call, listen, and test the microphone while the indoor monitor is idle.
+
+## Entities
+
+| Entity | Notes |
+|---|---|
+| `camera.video_doorbell` | live only while the doorbell is awake (ring); snapshot cached at each ring |
+| `event.video_doorbell_doorbell` | `ring` |
+| `binary_sensor.*` | connected, live stream, call answered, talking from Home Assistant, motion, person |
+| `sensor.*` | battery, Wi‑Fi signal, lock state (last two disabled by default) |
+
+The bus event `switchbot_doorbell_local_ring` includes the config entry ID and,
+once registered, the Home Assistant device ID.
+
+## Limitations
+
+- Only one monitor can hold the conversation: if you answer on the physical monitor,
+  Home Assistant cannot talk until it is released (and vice versa).
+- Video is available while the doorbell is streaming (after a ring); waking it up on demand
+  is not implemented yet.
+- When Home Assistant is not connected, the monitor may show a "secondary monitor" connection
+  error during calls.
+
+## Development
+
+```
+python -m pip install pytest pytest-asyncio cryptography bleak
+python -m pytest
+```
+
+Run an isolated Home Assistant smoke test with a simulated monitor from the
+repository root. This checks setup, the device and event, FFmpeg and unload.
+
+```sh
+docker run --rm --network none --entrypoint python \
+  -v "$PWD/custom_components:/test/custom_components:ro" -v "$PWD/tests:/test/tests:ro" \
+  ghcr.io/home-assistant/home-assistant:2026.12.3 /test/tests/ha_smoke.py
+```
+
+`tools/bridge_cli.py` runs the same bridge on a PC (prints an RTSP URL);
+`tools/rtsp_talk_test.py` acts like go2rtc and sends a test tone over the backchannel.
+
+## License
+
+MIT

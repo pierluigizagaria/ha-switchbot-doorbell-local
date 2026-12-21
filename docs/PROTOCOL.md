@@ -1,0 +1,62 @@
+# Local protocol of the SwitchBot Smart Video Doorbell monitor
+
+Observed on monitor firmware 2.02.033. All values little endian unless noted.
+
+## 1. Secondary-monitor key (Bluetooth)
+
+The monitor exposes the usual SwitchBot GATT service `cba20d00-224d-11e6-9fb8-0002a5d5c51b`
+(write `cba20002`, notify `cba20003`) with the encrypted command channel used by SwitchBot
+locks: `57 00 00 00 0f 21 03 <key id>` returns the IV (AES-CTR, 16 bytes, or AES-GCM,
+12 bytes, mode in byte 2 of the answer); encrypted commands are `57 <key id> <2 bytes> <ciphertext>`.
+
+| Command | Meaning |
+|---|---|
+| `0f 70 01 01` | generate a new secondary-monitor key (the master asks its Linux side over UART, cmd `0x23`) |
+| `0f 70 01 02` | read the answer in 10-byte chunks: `status, n_chunks, total_len, index, data[10]` |
+
+The answer is a TLV: `0` SSID, `1` Wi‑Fi password, `2` master IP, `3` key (16 ASCII chars),
+`4` BLE MAC. The key is kept in RAM only and must be requested again after a reboot.
+
+## 2. Handshake (TCP 1600)
+
+48-byte header: `u16 0xAF55, u16 type, u32 len, u64 utc_ms, 16-byte ASCII IV, 6-byte MAC, pad`.
+Payload: AES-128-CBC + PKCS#7 with the secondary key and the IV chosen by the client.
+
+1. client → `client hello` (type 0, IV in header)
+2. master → `server hello` (type 1)
+3. client → `server hello ack` (type 2)
+
+The secondary's id is the last two bytes of the MAC it presents.
+
+## 3. KCP sessions (UDP 43210)
+
+Standard ikcp segments (`conv, cmd 81/82/83/84, frg, wnd, ts, sn, una, len`), mtu 1400.
+`conv = counter << 24 | channel << 16 | id`; channels: `0` HD, `1` SD, `2` DATA.
+A heartbeat (type 3) is sent on each channel every second; the master drops silent sessions.
+
+## 4. Application messages
+
+56-byte header: `cd ab, u16 type, u16 codec, u16 width, u16 height, u16 fps, …, u32 len @16,
+u64 ts @32, u64 ts @40, ba dc 00 00 @52`, followed by `len` bytes.
+
+| Type | Content |
+|---|---|
+| 0 | H.264 keyframe, **AES-128-CBC + PKCS#7** with the secondary key and the hello IV (IV reset per frame) |
+| 1 | H.264 Annex‑B (other frames), plaintext |
+| 2 | PCM 16-bit mono 16 kHz (codec 4) |
+| 3 | heartbeat |
+| 8 | module message: `u32 msg_id, u32 module, u32 2, u32 1` + `topic=json` or `json\0` |
+
+Topics on the DATA channel: `main/displayParams` (`dingdong` = ring, `batLevel`, `human`,
+`motion`, `wifiSignal`), `main/talkStatus` (`talkStatus` = id of the monitor holding the call),
+`main/hubLockState`, `media/stream` (`pushplay` when the doorbell starts streaming).
+
+Modules of the master's message center: `0` main, `1` media, `2` lvgl (UI), `3` repeater.
+
+## 5. Talking
+
+1. Send on DATA a type-8 message `msg_id 0x1a`, module `1`:
+   `{"timestamp":…,"type":"lvglButtonTalk","onOff":1,"id":<secondary id>,"talkingVolume":5,"pidName":"lvgl"}` + NUL.
+2. The master answers `0x1b` `{"type":"hub_talk","talkStatus":<id>}` if nobody else holds the call.
+3. Send type-2 messages on SD: codec 4, 640 bytes (20 ms) of PCM16 16 kHz each.
+4. Release with `onOff: 0`.

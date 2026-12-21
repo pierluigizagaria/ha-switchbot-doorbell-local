@@ -1,0 +1,103 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "SwitchBot Video Doorbell",
+        "description": "Home Assistant joins the kit as a secondary monitor. Enter the IP address of the indoor monitor and its Bluetooth address (the monitor must be in range of a Home Assistant Bluetooth adapter or proxy).",
+        "data": {
+          "host": "Monitor IP address",
+          "ble_address": "Monitor Bluetooth address"
+        }
+      },
+      "key_source": {
+        "title": "Monitor Bluetooth key",
+        "description": "The integration needs the monitor's Bluetooth encryption key once, to ask it for a secondary-monitor key.",
+        "menu_options": {
+          "manual_key": "Enter key id and encryption key",
+          "account": "Fetch it with my SwitchBot account (password not stored)"
+        }
+      },
+      "manual_key": {
+        "title": "Bluetooth key",
+        "data": {
+          "key_id": "Key id (2 hex characters)",
+          "encryption_key": "Encryption key (32 hex characters)"
+        }
+      },
+      "account": {
+        "title": "SwitchBot account",
+        "description": "Used once to download the monitor's Bluetooth key. Neither the password nor the account are stored.",
+        "data": {
+          "username": "E-mail",
+          "password": "Password"
+        }
+      }
+    },
+    "error": {
+      "invalid_mac": "Not a valid Bluetooth address",
+      "invalid_key_format": "Key id must be 2 and the key 32 hexadecimal characters",
+      "account_failed": "Could not fetch the key from the SwitchBot account",
+      "ble_not_found": "No Bluetooth adapter or proxy can see the monitor",
+      "ble_refused": "The monitor refused the Bluetooth key",
+      "cannot_connect": "The monitor did not accept the secondary-monitor connection",
+      "unknown": "Unexpected error"
+    },
+    "abort": {
+      "already_configured": "This monitor is already configured"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "data": {
+          "talk_volume": "Talk volume at the doorbell (1-10)"
+        }
+      }
+    }
+  },
+  "entity": {
+    "event": {
+      "doorbell": {
+        "name": "Doorbell",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "ring": "Ring"
+            }
+          }
+        }
+      }
+    },
+    "binary_sensor": {
+      "connected": {
+        "name": "Connected to monitor"
+      },
+      "streaming": {
+        "name": "Live stream"
+      },
+      "call_answered": {
+        "name": "Call answered"
+      },
+      "talking_from_home_assistant": {
+        "name": "Talking from Home Assistant"
+      },
+      "motion": {
+        "name": "Motion"
+      },
+      "person": {
+        "name": "Person"
+      }
+    },
+    "sensor": {
+      "battery": {
+        "name": "Battery"
+      },
+      "wifi_signal": {
+        "name": "Wi-Fi signal"
+      },
+      "lock_state": {
+        "name": "Lock state"
+      }
+    }
+  }
+}

@@ -1,0 +1,147 @@
+"""Runs the secondary-monitor bridge inside Home Assistant."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+
+from homeassistant.components import bluetooth
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import CONF_HOST
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers.dispatcher import async_dispatcher_send
+
+from .const import (
+    CONF_BLE_ADDRESS,
+    CONF_ENCRYPTION_KEY,
+    CONF_KEY_ID,
+    CONF_REPEATER_MAC,
+    CONF_TALK_VOLUME,
+    DEFAULT_TALK_VOLUME,
+    DOMAIN,
+    EVENT_RING,
+    signal_ring,
+    signal_state,
+)
+from .protocol.blekey import fetch_repeater_info
+from .protocol.bridge import DoorbellBridge
+from .protocol.client import DoorbellState
+
+_LOGGER = logging.getLogger(__name__)
+
+SNAPSHOT_DELAY = 2.0
+
+
+class DoorbellHub:
+    """Owns the bridge and the latest state/snapshot."""
+
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
+        self.hass = hass
+        self.entry = entry
+        self._key: str | None = None
+        self._key_lock = asyncio.Lock()
+        self.last_image: bytes | None = None
+        self._snapshot_task: asyncio.Task | None = None
+        self._streaming = False
+        data = entry.data
+        self.ble_address: str = data[CONF_BLE_ADDRESS].upper()
+        self.bridge = DoorbellBridge(
+            data[CONF_HOST],
+            bytes.fromhex(data[CONF_REPEATER_MAC].replace(":", "")),
+            self._key_provider,
+            rtsp_host="127.0.0.1",
+            rtsp_port=0,
+            talk_volume=entry.options.get(CONF_TALK_VOLUME, DEFAULT_TALK_VOLUME),
+            on_state=self._on_state,
+            on_ring=self._on_ring,
+        )
+
+    @property
+    def state(self) -> DoorbellState:
+        return self.bridge.state
+
+    @property
+    def stream_url(self) -> str:
+        return self.bridge.stream_url
+
+    async def async_start(self) -> None:
+        await self.bridge.start()
+
+    async def async_stop(self) -> None:
+        if self._snapshot_task:
+            self._snapshot_task.cancel()
+            await asyncio.gather(self._snapshot_task, return_exceptions=True)
+        await self.bridge.stop()
+
+    async def _key_provider(self, force: bool) -> str:
+        """Secondary key: cached, or requested from the monitor over Bluetooth."""
+        async with self._key_lock:
+            if self._key and not force:
+                return self._key
+            ble_device = bluetooth.async_ble_device_from_address(
+                self.hass, self.ble_address, connectable=True
+            )
+            if ble_device is None:
+                raise OSError(
+                    f"monitor {self.ble_address} is not reachable by any Bluetooth adapter or proxy"
+                )
+            _LOGGER.info("Requesting a secondary-monitor key over Bluetooth")
+            info = await fetch_repeater_info(
+                ble_device, self.entry.data[CONF_KEY_ID], self.entry.data[CONF_ENCRYPTION_KEY]
+            )
+            if info.master_ip != self.entry.data[CONF_HOST]:
+                _LOGGER.warning(
+                    "The monitor reports IP %s but the integration is configured with %s",
+                    info.master_ip,
+                    self.entry.data[CONF_HOST],
+                )
+            self._key = info.key
+            return self._key
+
+    @callback
+    def _on_state(self, state: DoorbellState) -> None:
+        if state.streaming and not self._streaming and self._snapshot_task is None:
+            self._snapshot_task = self.hass.async_create_background_task(
+                self._grab_snapshot(), "switchbot_doorbell_local snapshot"
+            )
+        self._streaming = state.streaming
+        async_dispatcher_send(self.hass, signal_state(self.entry.entry_id))
+
+    @callback
+    def _on_ring(self) -> None:
+        registry = dr.async_get(self.hass)
+        identifier = (DOMAIN, self.ble_address)
+        if hasattr(registry, "async_get_device_by_identifier"):
+            device = registry.async_get_device_by_identifier(identifier, self.entry.entry_id)
+        else:
+            device = registry.async_get_device(identifiers={identifier})
+        data = {"config_entry_id": self.entry.entry_id}
+        if device is not None:
+            data["device_id"] = device.id
+        self.hass.bus.async_fire(EVENT_RING, data)
+        async_dispatcher_send(self.hass, signal_ring(self.entry.entry_id))
+
+    async def _grab_snapshot(self) -> None:
+        try:
+            await asyncio.sleep(SNAPSHOT_DELAY)
+            image = await self.async_snapshot()
+            if image:
+                self.last_image = image
+        finally:
+            self._snapshot_task = None
+
+    async def async_snapshot(self) -> bytes | None:
+        """One JPEG from the live stream (only while the doorbell is streaming)."""
+        if not self.state.streaming:
+            return self.last_image
+        from haffmpeg.tools import IMAGE_JPEG, ImageFrame
+        from homeassistant.components.ffmpeg import get_ffmpeg_manager
+
+        ffmpeg = ImageFrame(get_ffmpeg_manager(self.hass).binary)
+        image = await ffmpeg.get_image(
+            f"-rtsp_transport tcp -i {self.stream_url}", output_format=IMAGE_JPEG, timeout=8
+        )
+        if image:
+            self.last_image = image
+        return image or self.last_image
