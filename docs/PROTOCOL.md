@@ -2,6 +2,14 @@
 
 Observed on monitor firmware 2.02.033. All values little endian unless noted.
 
+## Bluetooth discovery
+
+The indoor monitor advertises SwitchBot service data under UUID `0xFD3D`.
+In normal operation the low seven bits of byte 0 are `0x3A` for the monitor
+and `0x39` for the observed outdoor unit. Only connectable advertisements
+with the indoor model code are offered for setup. Discovery reads the
+advertisement without opening a connection.
+
 ## 1. Secondary-monitor key (Bluetooth)
 
 The monitor exposes the usual SwitchBot GATT service `cba20d00-224d-11e6-9fb8-0002a5d5c51b`

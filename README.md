@@ -57,11 +57,13 @@ The protocol is documented in [docs/PROTOCOL.md](docs/PROTOCOL.md).
 2. Add `https://github.com/pierluigizagaria/ha-switchbot-doorbell-local` as a
    custom repository of type **Integration** and install it. Alternatively, copy
    `custom_components/switchbot_doorbell_local` into `config/custom_components`.
-3. Restart Home Assistant Core, then open **Settings → Devices & services → Add
-   integration → SwitchBot Video Doorbell (Local)**.
-4. Choose the **indoor monitor** by Bluetooth address. The list may include other
-   SwitchBot devices. You can also type the address. Leave the IP blank for automatic
-   detection or enter the IP of that same monitor.
+3. Restart Home Assistant Core. Open **Settings → Devices & services** and choose
+   **Configure** on the discovered SwitchBot Video Doorbell. Alternatively, use
+   **Add integration → SwitchBot Video Doorbell (Local)** to search for monitors.
+4. Choose the **indoor monitor** by the last four characters of its Bluetooth address.
+   The integration filters out the outdoor unit and other SwitchBot products. If
+   the monitor is missing, scan again or enter its Bluetooth address manually.
+   The IP is detected automatically unless you specify one during manual setup.
 5. Choose **Use SwitchBot account** to request this monitor's key over the internet.
    The integration discards the email and password after the request. If you already
    have the key, **Enter Bluetooth key ID and key** works offline. Use the two-digit

@@ -2,16 +2,15 @@
   "config": {
     "step": {
       "user": {
-        "title": "SwitchBot Video Doorbell",
-        "description": "Select the indoor monitor or enter its Bluetooth address. Other SwitchBot devices may also appear. Leave the IP address blank to detect it over Bluetooth.",
+        "title": "Choose your monitor",
+        "description": "Use the last four characters of the Bluetooth address to identify the indoor monitor.",
         "data": {
-          "host": "Monitor IP address (optional)",
-          "ble_address": "Monitor Bluetooth address"
+          "ble_address": "Indoor monitor"
         }
       },
       "key_source": {
-        "title": "Monitor Bluetooth key",
-        "description": "Each monitor has its own Bluetooth key. Try retrieving it with the linked SwitchBot account or enter it manually. Home Assistant stores the key and operates locally.",
+        "title": "Monitor {suffix}",
+        "description": "How would you like to provide the Bluetooth key? Account access is only used during setup.",
         "menu_options": {
           "account": "Use SwitchBot account",
           "manual_key": "Enter Bluetooth key ID and key"
@@ -31,6 +30,22 @@
           "username": "E-mail",
           "password": "Password"
         }
+      },
+      "manual_address": {
+        "title": "Enter Bluetooth address manually",
+        "description": "Enter the indoor monitor's Bluetooth address. Leave the IP address blank for automatic detection.",
+        "data": {
+          "host": "Monitor IP address (optional)",
+          "ble_address": "Monitor Bluetooth address"
+        }
+      },
+      "no_monitors": {
+        "title": "No new monitors found",
+        "description": "Check that the indoor monitor is set up, powered on and within Bluetooth range of Home Assistant.",
+        "menu_options": {
+          "user": "Scan again",
+          "manual_address": "Enter Bluetooth address manually"
+        }
       }
     },
     "error": {
@@ -45,8 +60,10 @@
       "no_monitor_ip": "The monitor did not report a valid IP address. Start setup again and enter the monitor IP address."
     },
     "abort": {
-      "already_configured": "This monitor is already configured"
-    }
+      "already_configured": "This monitor is already configured",
+      "not_supported": "This device is not a compatible indoor monitor."
+    },
+    "flow_title": "SwitchBot Video Doorbell ({suffix})"
   },
   "options": {
     "step": {
@@ -99,6 +116,13 @@
       },
       "lock_state": {
         "name": "Lock state"
+      }
+    }
+  },
+  "selector": {
+    "monitor": {
+      "options": {
+        "manual": "Enter Bluetooth address manually"
       }
     }
   }

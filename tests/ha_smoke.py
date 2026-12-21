@@ -14,17 +14,57 @@ from homeassistant.helpers import entity_registry as er
 DOMAIN = "switchbot_doorbell_local"
 ADDRESS = "02:00:00:00:00:01"
 SECOND = "02:00:00:00:00:AB"
+SERVICE = "0000fd3d-0000-1000-8000-00805f9b34fb"
+
+
+def advertisement(address, data, connectable=True):
+    return SimpleNamespace(
+        address=address, service_data={SERVICE: data}, connectable=connectable,
+        manufacturer_data={2409: b""},
+    )
+
+
+def listed_choices(step):
+    selector = step["data_schema"].schema["ble_address"]
+    return [item["value"] for item in selector.config["options"]]
+
+
+async def check_discovery(hass, cf, ads):
+    """Only real monitor signatures should offer configuration."""
+    flow = hass.config_entries.flow
+    for adv in ads[3:]:
+        result = await flow.async_init(DOMAIN, context={"source": "bluetooth"}, data=adv)
+        assert result["reason"] == "not_supported", result
+    assert not cf.fetch_repeater_info.called
+    with patch.object(cf.bluetooth, "async_discovered_service_info", return_value=ads[3:]):
+        step = await flow.async_init(DOMAIN, context={"source": "user"})
+        assert step["menu_options"] == ["user", "manual_address"]
+        fid = step["flow_id"]
+    step = await flow.async_configure(fid, {"next_step_id": "user"})
+    assert listed_choices(step) == [ADDRESS, SECOND, "manual"]
+    flow.async_abort(fid)
+    step = await flow.async_init(DOMAIN, context={"source": "bluetooth"}, data=ads[0])
+    assert any(
+        p["flow_id"] == step["flow_id"] and p["context"]["unique_id"] == ADDRESS
+        for p in flow.async_progress_by_handler(DOMAIN)
+    )
+    assert listed_choices(step) == [ADDRESS, "manual"]
+    assert not cf.fetch_repeater_info.called
+    print("PASS: native Bluetooth discovery, device filtering, scan retry and explicit choice")
+    return step
 
 
 async def check_second_monitor(hass, cf, first, first_ring):
     """Set up another monitor through the account path using synthetic responses."""
     flow = hass.config_entries.flow
-    step = await flow.async_init(DOMAIN, context={"source": "user"})
-    duplicate = await flow.async_configure(step["flow_id"], {"ble_address": ADDRESS.replace(":", "-")})
+    duplicate = await flow.async_init(
+        DOMAIN, context={"source": "bluetooth"}, data=advertisement(ADDRESS, b"\x3a\x00\x00")
+    )
     assert duplicate["reason"] == "already_configured", duplicate
     step = await flow.async_init(DOMAIN, context={"source": "user"})
     fid = step["flow_id"]
-    step = await flow.async_configure(fid, {"ble_address": SECOND.replace(":", "").lower()})
+    assert listed_choices(step) == [SECOND, "manual"]
+    step = await flow.async_configure(fid, {"ble_address": SECOND})
     assert step["menu_options"][0] == "account"
     step = await flow.async_configure(fid, {"next_step_id": "account"})
     assert step["step_id"] == "account"
@@ -111,11 +151,19 @@ async def main():
         from custom_components.switchbot_doorbell_local.protocol.client import RepeaterClient
 
         flow = hass.config_entries.flow
+        ads = [
+            advertisement(ADDRESS, b"\x3a\x00\x00"),
+            advertisement(ADDRESS, b"\x3a\x00\x00"),
+            advertisement(SECOND, b"\xba\x00\x00"),
+            advertisement("02:00:00:00:00:03", b"\x39\x00\x64"),  # outdoor
+            advertisement("02:00:00:00:00:04", b"\x1a\x00\x00"),  # pairing
+            advertisement("02:00:00:00:00:05", b""),
+            advertisement("02:00:00:00:00:06", b"\x3a\x00\x00", False),
+            advertisement("02:00:00:00:00:07", b"\x48\x00"),
+        ]
         with (
-            patch.object(cf.bluetooth, "async_discovered_service_info", return_value=[
-                SimpleNamespace(name="Test monitor", address=a, manufacturer_data={2409: b""})
-                for a in (ADDRESS, SECOND)
-            ]),
+            patch.object(cf.bluetooth, "async_request_active_scan", AsyncMock()),
+            patch.object(cf.bluetooth, "async_discovered_service_info", return_value=ads),
             patch.object(cf.bluetooth, "async_ble_device_from_address", return_value=object()),
             patch.object(cf, "fetch_repeater_info", AsyncMock(
                 return_value=SimpleNamespace(key="test", master_ip="192.0.2.2")
@@ -123,13 +171,15 @@ async def main():
             patch.object(cf, "handshake", AsyncMock()),
             patch.object(RepeaterClient, "start"),
         ):
-            step = await flow.async_init(DOMAIN, context={"source": "user"})
+            step = await check_discovery(hass, cf, ads)
             assert step["step_id"] == "user", step
             fid = step["flow_id"]
             with patch.object(cf.bluetooth, "async_ble_device_from_address", return_value=None):
                 step = await flow.async_configure(fid, {"ble_address": ADDRESS})
                 assert step["errors"] == {"ble_address": "ble_not_found"}
-            step = await flow.async_configure(fid, {"host": "127.0.0.1", "ble_address": ADDRESS})
+            step = await flow.async_configure(fid, {"ble_address": "manual"})
+            assert step["step_id"] == "manual_address"
+            step = await flow.async_configure(fid, {"host": "127.0.0.1", "ble_address": ADDRESS.replace(":", "")})
             assert step["step_id"] == "key_source", step
             step = await flow.async_configure(fid, {"next_step_id": "manual_key"})
             assert step["step_id"] == "manual_key", step

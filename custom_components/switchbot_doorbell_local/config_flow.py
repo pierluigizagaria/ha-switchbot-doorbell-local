@@ -46,8 +46,15 @@ from .protocol.handshake import HandshakeError, handshake
 
 _LOGGER = logging.getLogger(__name__)
 
-SWITCHBOT_MANUFACTURER_ID = 2409
+SWITCHBOT_SERVICE = "0000fd3d-0000-1000-8000-00805f9b34fb"
+INDOOR_MONITOR = 0x3A
 MAC_RE = re.compile(r"(?:[0-9A-F]{2}:){5}[0-9A-F]{2}")
+
+
+def _is_monitor(info: bluetooth.BluetoothServiceInfoBleak) -> bool:
+    """Recognize the indoor monitor in normal operation, excluding the outdoor unit."""
+    data = info.service_data.get(SWITCHBOT_SERVICE)
+    return bool(info.connectable and data and (data[0] & 0x7F) == INDOOR_MONITOR)
 
 
 def _monitor_ip(value: str) -> str | None:
@@ -76,51 +83,101 @@ class DoorbellConfigFlow(ConfigFlow, domain=DOMAIN):
 
     def __init__(self) -> None:
         self._data: dict[str, Any] = {}
+        self._monitors: list[str] = []
 
     @staticmethod
     @callback
     def async_get_options_flow(entry) -> OptionsFlow:
         return DoorbellOptionsFlow()
 
-    def _ble_choices(self) -> list[dict[str, str]]:
-        found = {}
-        for info in bluetooth.async_discovered_service_info(self.hass, connectable=True):
-            if SWITCHBOT_MANUFACTURER_ID in info.manufacturer_data:
-                address = info.address.upper()
-                found[address] = f"{info.name} ({address})" if info.name and info.name != address else address
-        return [{"value": addr, "label": found[addr]} for addr in sorted(found)]
+    async def async_step_bluetooth(
+        self, discovery_info: bluetooth.BluetoothServiceInfoBleak
+    ) -> ConfigFlowResult:
+        """Offer a discovery card without connecting to the device or the cloud."""
+        if not _is_monitor(discovery_info):
+            return self.async_abort(reason="not_supported")
+        address = discovery_info.address.upper()
+        await self.async_set_unique_id(address)
+        self._abort_if_unique_id_configured()
+        self.context["title_placeholders"] = {"suffix": address[-5:]}
+        self._monitors = [address]
+        return self._show_monitors()
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        if user_input is None:
+            if hasattr(bluetooth, "async_request_active_scan"):
+                await bluetooth.async_request_active_scan(self.hass)
+            configured = self._async_current_ids(include_ignore=False)
+            self._monitors = sorted({
+                info.address.upper()
+                for info in bluetooth.async_discovered_service_info(self.hass, connectable=True)
+                if _is_monitor(info) and info.address.upper() not in configured
+            })
+            if not self._monitors:
+                return await self.async_step_no_monitors()
+            return self._show_monitors()
+        address = user_input[CONF_BLE_ADDRESS]
+        if address == "manual":
+            return await self.async_step_manual_address()
+        if address not in self._monitors or bluetooth.async_ble_device_from_address(
+            self.hass, address, connectable=True
+        ) is None:
+            return self._show_monitors({CONF_BLE_ADDRESS: "ble_not_found"})
+        return await self._select_monitor(address)
+
+    async def async_step_no_monitors(self, user_input=None) -> ConfigFlowResult:
+        return self.async_show_menu(step_id="no_monitors", menu_options=["user", "manual_address"])
+
+    def _show_monitors(self, errors: dict[str, str] | None = None) -> ConfigFlowResult:
+        choices = [
+            {"value": address, "label": f"SwitchBot Video Doorbell ({address[-5:]})"}
+            for address in self._monitors
+        ]
+        choices.append({"value": "manual", "label": "manual"})
+        return self.async_show_form(
+            step_id="user",
+            data_schema=vol.Schema({
+                vol.Required(CONF_BLE_ADDRESS): SelectSelector(SelectSelectorConfig(
+                    options=choices, mode=SelectSelectorMode.LIST, translation_key="monitor"
+                ))
+            }),
+            errors=errors or {},
+        )
+
+    async def async_step_manual_address(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
         errors: dict[str, str] = {}
         if user_input is not None:
             address = user_input[CONF_BLE_ADDRESS].strip().upper().replace("-", ":")
             if re.fullmatch(r"[0-9A-F]{12}", address):
-                address = ":".join(address[i:i+2] for i in range(0, 12, 2))
+                address = ":".join(address[i : i + 2] for i in range(0, 12, 2))
             if not MAC_RE.fullmatch(address):
                 errors[CONF_BLE_ADDRESS] = "invalid_mac"
             elif not bluetooth.async_ble_device_from_address(self.hass, address, connectable=True):
                 errors[CONF_BLE_ADDRESS] = "ble_not_found"
             else:
-                await self.async_set_unique_id(address)
-                self._abort_if_unique_id_configured()
-                self._data = {CONF_HOST: user_input.get(CONF_HOST, "").strip(), CONF_BLE_ADDRESS: address}
-                return await self.async_step_key_source()
-        choices = self._ble_choices()
-        address_selector = (
-            SelectSelector(SelectSelectorConfig(options=choices, custom_value=True, mode=SelectSelectorMode.DROPDOWN))
-            if choices
-            else TextSelector()
-        )
+                return await self._select_monitor(address, user_input.get(CONF_HOST, "").strip())
         return self.async_show_form(
-            step_id="user",
+            step_id="manual_address",
             data_schema=vol.Schema(
-                {vol.Required(CONF_BLE_ADDRESS): address_selector, vol.Optional(CONF_HOST): TextSelector()}
+                {vol.Required(CONF_BLE_ADDRESS): TextSelector(), vol.Optional(CONF_HOST): TextSelector()}
             ),
             errors=errors,
         )
 
+    async def _select_monitor(self, address: str, host: str = "") -> ConfigFlowResult:
+        await self.async_set_unique_id(address, raise_on_progress=False)
+        self._abort_if_unique_id_configured()
+        self._data = {CONF_HOST: host, CONF_BLE_ADDRESS: address}
+        return await self.async_step_key_source()
+
     async def async_step_key_source(self, user_input=None) -> ConfigFlowResult:
-        return self.async_show_menu(step_id="key_source", menu_options=["account", "manual_key"])
+        return self.async_show_menu(
+            step_id="key_source",
+            menu_options=["account", "manual_key"],
+            description_placeholders={"suffix": self._data[CONF_BLE_ADDRESS][-5:]},
+        )
 
     async def async_step_manual_key(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         if user_input is not None:

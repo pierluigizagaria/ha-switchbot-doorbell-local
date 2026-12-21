@@ -2,16 +2,15 @@
   "config": {
     "step": {
       "user": {
-        "title": "SwitchBot Video Doorbell",
-        "description": "Seleziona il monitor interno o inserisci il suo indirizzo Bluetooth. L'elenco può includere altri dispositivi SwitchBot. Lascia vuoto l'IP per rilevarlo via Bluetooth.",
+        "title": "Scegli il monitor",
+        "description": "Le ultime quattro cifre dell'indirizzo Bluetooth identificano il monitor interno.",
         "data": {
-          "host": "Indirizzo IP del monitor (facoltativo)",
-          "ble_address": "Indirizzo Bluetooth del monitor"
+          "ble_address": "Monitor interno"
         }
       },
       "key_source": {
-        "title": "Chiave Bluetooth del monitor",
-        "description": "Ogni monitor ha una chiave Bluetooth diversa. Puoi provare a recuperarla con l'account associato al monitor o inserirla a mano. Home Assistant salva la chiave e opera in locale.",
+        "title": "Monitor {suffix}",
+        "description": "Come vuoi configurare la chiave Bluetooth? L'account serve solo durante la configurazione.",
         "menu_options": {
           "account": "Usa l'account SwitchBot",
           "manual_key": "Inserisci ID e chiave Bluetooth"
@@ -31,6 +30,22 @@
           "username": "E-mail",
           "password": "Password"
         }
+      },
+      "manual_address": {
+        "title": "Inserisci l'indirizzo Bluetooth",
+        "description": "Inserisci l'indirizzo Bluetooth del monitor interno. Lascia vuoto il campo IP per rilevarlo automaticamente.",
+        "data": {
+          "host": "Indirizzo IP del monitor (facoltativo)",
+          "ble_address": "Indirizzo Bluetooth del monitor"
+        }
+      },
+      "no_monitors": {
+        "title": "Nessun nuovo monitor rilevato",
+        "description": "Verifica che il monitor sia acceso, configurato e nel raggio del Bluetooth di Home Assistant.",
+        "menu_options": {
+          "user": "Cerca di nuovo",
+          "manual_address": "Inserisci l'indirizzo Bluetooth"
+        }
       }
     },
     "error": {
@@ -45,8 +60,10 @@
       "no_monitor_ip": "Il monitor non ha fornito un IP valido. Ripeti la configurazione indicando il suo IP."
     },
     "abort": {
-      "already_configured": "Questo monitor è già configurato"
-    }
+      "already_configured": "Questo monitor è già configurato",
+      "not_supported": "Il dispositivo non è un monitor interno compatibile."
+    },
+    "flow_title": "SwitchBot Video Doorbell ({suffix})"
   },
   "options": {
     "step": {
@@ -99,6 +116,13 @@
       },
       "lock_state": {
         "name": "Stato serratura"
+      }
+    }
+  },
+  "selector": {
+    "monitor": {
+      "options": {
+        "manual": "Inserisci l'indirizzo Bluetooth"
       }
     }
   }
