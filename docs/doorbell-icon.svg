@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <title>SwitchBot Video Doorbell (Local)</title>
+  <defs>
+    <linearGradient id="frame" x2="0" y2="1">
+      <stop stop-color="#d4dce4"/>
+      <stop offset="1" stop-color="#c1cbd5"/>
+    </linearGradient>
+    <linearGradient id="screen" x2="1" y2="1">
+      <stop stop-color="#8191a4"/>
+      <stop offset="1" stop-color="#6c7d91"/>
+    </linearGradient>
+    <linearGradient id="body" x2="0" y2="1">
+      <stop stop-color="#fff"/>
+      <stop offset=".48" stop-color="#f0f0f1"/>
+      <stop offset="1" stop-color="#fafafa"/>
+    </linearGradient>
+    <linearGradient id="glass" x2="1" y2="1">
+      <stop stop-color="#333335"/>
+      <stop offset="1" stop-color="#19191b"/>
+    </linearGradient>
+    <linearGradient id="lens" x2=".8" y2="1">
+      <stop stop-color="#a8bacb"/>
+      <stop offset="1" stop-color="#667c90"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="74" fill="#d13939"/>
+  <!-- Indoor screen and lower bezel -->
+  <rect x="213" y="162" width="234" height="248" rx="31" fill="url(#frame)"/>
+  <path d="M233 178H414Q431 178 431 195V365H233Z" fill="url(#screen)"/>
+  <path d="M226 358H447V379Q447 410 416 410H226Z" fill="#f8f8f9"/>
+  <path d="M246 162H266V399Q266 405 264 410H246Z" fill="#1d2730" opacity=".17"/>
+  <!-- Outdoor camera and two side sensors -->
+  <rect x="85" y="84" width="174" height="344" rx="37" fill="url(#body)"/>
+  <rect x="95" y="104" width="154" height="120" rx="29" fill="url(#glass)"/>
+  <g fill="#98a1ac">
+    <rect x="108" y="146" width="14" height="36" rx="7"/>
+    <rect x="222" y="146" width="14" height="36" rx="7"/>
+  </g>
+  <circle cx="172" cy="164" r="28" fill="url(#lens)"/>
+  <circle cx="172" cy="164" r="17" fill="#93bde1"/>
+  <circle cx="179" cy="157" r="5" fill="#fff"/>
+  <path d="M144 378L150 371V355A22 22 0 0 1 194 355V371L200 378ZM165 391H179"
+        fill="none" stroke="#d92323" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
