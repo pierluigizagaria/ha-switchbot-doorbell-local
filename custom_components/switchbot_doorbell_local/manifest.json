@@ -2,6 +2,7 @@
   "domain": "switchbot_doorbell_local",
   "name": "SwitchBot Video Doorbell (Local)",
   "after_dependencies": ["go2rtc"],
+  "categories": ["security_safety.doorbells_intercoms"],
   "codeowners": ["@pierluigizagaria"],
   "config_flow": true,
   "dependencies": ["bluetooth_adapters", "ffmpeg"],
