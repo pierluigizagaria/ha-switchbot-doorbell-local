@@ -224,8 +224,14 @@ async def check_view_sessions(hass, hub, entity_id):
             await hass.async_block_till_done()
 
         await event("send_call", ring_id="ring", doorbell={"camera_entity_id": entity_id})
-        await entity.async_handle_async_webrtc_offer("offer", "preview", Mock())
+        audio = "m=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=recvonly\r\n"
+        video = "m=video 9 UDP/TLS/RTP/SAVPF 96\r\na=recvonly\r\n"
+        await entity.async_handle_async_webrtc_offer("v=0\r\n" + video + audio, "preview", Mock())
         assert not bridge.monitoring
+        await entity.async_handle_async_webrtc_offer("v=0\r\n" + audio + video, "ha", Mock())
+        assert bridge.monitoring and bridge.views.viewers == {"ha"}
+        entity.close_webrtc_session("ha")
+        assert not bridge.monitoring and bridge.views.sessions == {"preview"}
         await event("call", action="answered", ring_id="ring", call_id="a", camera_entity_id="camera.other")
         assert not bridge.monitoring
         await event("call", action="answered", ring_id="ring", call_id="a", camera_entity_id=entity_id)
@@ -274,14 +280,19 @@ async def check_view_sessions(hass, hub, entity_id):
             try:
                 assert entity.webrtc_provider.domain == "go2rtc"
                 offer = "\r\n".join([
-                    "v=0", "o=- 123 1 IN IP4 127.0.0.1", "s=-", "t=0 0", "a=group:BUNDLE 0",
+                    "v=0", "o=- 123 1 IN IP4 127.0.0.1", "s=-", "t=0 0", "a=group:BUNDLE 0 1",
                     "a=fingerprint:sha-256 " + ":".join(["AB"] * 32),
-                    "m=video 9 UDP/TLS/RTP/SAVPF 96", "c=IN IP4 0.0.0.0",
+                    "m=audio 9 UDP/TLS/RTP/SAVPF 0", "c=IN IP4 0.0.0.0",
                     "a=mid:0", "a=recvonly", "a=rtcp-mux", "a=setup:actpass",
+                    "a=ice-ufrag:test", "a=ice-pwd:syntheticTestForLoopbackOnly",
+                    "a=rtpmap:0 PCMU/8000",
+                    "m=video 9 UDP/TLS/RTP/SAVPF 96", "c=IN IP4 0.0.0.0",
+                    "a=mid:1", "a=recvonly", "a=rtcp-mux", "a=setup:actpass",
                     "a=ice-ufrag:test", "a=ice-pwd:syntheticTestForLoopbackOnly",
                     "a=rtpmap:96 H264/90000", "a=fmtp:96 packetization-mode=1;profile-level-id=42e01f", "",
                 ])
                 queue = asyncio.Queue()
+                await event("send_call", ring_id="native-ring", doorbell={"camera_entity_id": entity_id})
                 await entity.async_handle_async_webrtc_offer(offer, "native", queue.put_nowait)
                 async with asyncio.timeout(10):
                     while True:
@@ -290,7 +301,8 @@ async def check_view_sessions(hass, hub, entity_id):
                         if isinstance(message, WebRTCAnswer):
                             assert "H264" in message.answer
                             break
-                assert bridge.monitoring
+                assert bridge.monitoring and bridge.views.viewers == {"native"}
+                assert not bridge.client.talk_requested
                 entity.close_webrtc_session("native")
                 assert not bridge.monitoring and not bridge.views.sessions
             finally:

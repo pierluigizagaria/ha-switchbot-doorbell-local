@@ -9,6 +9,23 @@ PREVIEW_WINDOW = 30.0  # Android incoming-call UI timeout
 CALL_GRACE = 8.0  # allow WebRTC handoff between phones or a network change
 
 
+def looks_like_ha_view(offer: str) -> bool:
+    """Best-effort hint for this camera, never an identity or permission check.
+
+    HA frontend 20261125.7 adds audio before video. Companion 1.0.22
+    (Android/iOS) adds video first unless a data channel is requested.
+    Reject unfamiliar layouts and don't retain the SDP or its credentials.
+    """
+    media = []
+    for line in offer.splitlines():
+        if line.startswith("m="):
+            fields = line[2:].split()
+            if len(fields) < 4 or fields[1] == "0":
+                return False
+            media.append(fields[0])
+    return media == ["audio", "video"]
+
+
 @dataclass
 class ViewRequests:
     """Requests for one physical kit. Never persist phone, call or session IDs."""
@@ -29,14 +46,14 @@ class ViewRequests:
             self.pending_ring = ring
             self.ring_time = now
 
-    def opened(self, session: str, now: float, auto_monitor: bool) -> None:
+    def opened(self, session: str, now: float, auto_monitor: bool, *, ha_view: bool = False) -> None:
         if session in self.sessions:
             return
         self.sessions.add(session)
         self.disconnected_at = None
         preview = self.pending_ring is not None and now - self.ring_time < PREVIEW_WINDOW
         # A prewarmed connection stays a preview even after the ring times out.
-        if auto_monitor and not preview and self.call is None:
+        if auto_monitor and (ha_view or (not preview and self.call is None)):
             self.viewers.add(session)
 
     def closed(self, session: str, now: float) -> None:

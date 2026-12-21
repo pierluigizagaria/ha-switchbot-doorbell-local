@@ -9,6 +9,7 @@ import pytest
 
 from protocol import appmsg, bridge, client
 from protocol.kcp import KcpSession
+from protocol.views import looks_like_ha_view
 
 MAC = bytes.fromhex("020304050607")
 
@@ -122,6 +123,91 @@ def test_preview_never_keeps_a_missed_ring_awake(kit):
     assert not sent(hub)
     hub.open_view("live")
     assert hub.monitoring
+
+
+@pytest.mark.parametrize(
+    ("tracks", "expected"),
+    [
+        (("audio", "video"), True),
+        (("video", "audio"), False),
+        (("video",), False),
+        (("audio", "video", "application"), False),
+        (("audio", "audio", "video"), False),
+        ((), False),
+    ],
+)
+def test_offer_media_order(tracks, expected):
+    offer = "v=0\r\n" + "".join(f"m={kind} 9 UDP/TLS/RTP/SAVPF 96\r\n" for kind in tracks)
+    assert looks_like_ha_view(offer) is expected
+    assert not looks_like_ha_view(offer.replace("audio 9", "audio 0"))
+
+
+def physical_talk(hub, owner):
+    hub.client._handle_module(appmsg.ModuleMessage(27, 1, "main/talkStatus", {"talkStatus": owner}, ""))
+
+
+def test_ha_view_during_ring_survives_physical_hangup(kit):
+    hub, clock = kit
+    hub.companion_incoming("ring")
+    hub.open_view("preview")
+    clock.now += 2
+    hub.open_view("ha", ha_view=True)
+    assert hub.views.viewers == {"ha"}
+    deadline = hub._monitor_deadline
+    physical_talk(hub, 123)
+    clock.now += 5
+    hub._tick(clock.now)
+    clock.now += 1
+    physical_talk(hub, 0)
+    hub._tick(clock.now)
+    assert hub.hangup_refreshes == 1
+    assert hub._monitor_deadline == deadline
+    assert [m.data["countDown"] for m in sent(hub)] == [5, 5, 5]
+    assert not hub.client.talk_requests
+    physical_talk(hub, 0)
+    hub._tick(clock.now + 1)
+    assert len(sent(hub)) == 3
+    hub.close_view("ha")
+    assert not hub.monitoring and hub.views.sessions == {"preview"}
+    assert sent(hub)[-1].data["countDown"] == 0
+
+
+def test_physical_hangup_never_wakes_preview_or_disabled_view(kit):
+    hub, clock = kit
+    hub.companion_incoming("ring")
+    hub.open_view("preview")
+    hub.auto_monitor = False
+    hub.open_view("ha", ha_view=True)
+    physical_talk(hub, 123)
+    physical_talk(hub, 0)
+    hub._tick(clock.now + 1)
+    assert not hub.monitoring and not sent(hub)
+
+
+def test_physical_hangup_at_battery_limit_and_cooldown(kit):
+    hub, clock = kit
+    hub.companion_incoming("ring")
+    hub.open_view("ha", ha_view=True)
+    physical_talk(hub, 123)
+    clock.now += hub.monitor_timeout
+    physical_talk(hub, 0)
+    hub._tick(clock.now)
+    hub.open_view("retry", ha_view=True)
+    assert not hub.monitoring
+    assert [m.data["countDown"] for m in sent(hub)] == [5, 0]
+
+
+def test_ha_opened_during_answered_companion_call_is_independent(kit):
+    hub, _ = kit
+    hub.companion_incoming("ring")
+    hub.open_view("phone")
+    hub.companion_call("answered", "ring", "call")
+    hub.open_view("ha", ha_view=True)
+    hub.companion_call("ended", "ring", "call")
+    hub.close_view("phone")
+    assert hub.monitoring and hub.views.viewers == {"ha"}
+    hub.close_view("ha")
+    assert not hub.monitoring
 
 
 def test_shared_call_and_independent_viewer(kit):

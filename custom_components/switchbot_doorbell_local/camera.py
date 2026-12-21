@@ -12,6 +12,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from . import DoorbellConfigEntry
 from .entity import DoorbellEntity
 from .protocol.bridge import DoorbellBridge
+from .protocol.views import looks_like_ha_view
 
 
 class _SessionProvider:
@@ -34,7 +35,7 @@ class _SessionProvider:
 
         self._sessions.add(session_id)
         try:
-            self.bridge.open_view(session_id)
+            self.bridge.open_view(session_id, ha_view=looks_like_ha_view(offer_sdp))
             await self.provider.async_handle_async_webrtc_offer(camera, offer_sdp, session_id, receive)
         except BaseException:
             self._forget(session_id)

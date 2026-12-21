@@ -33,6 +33,7 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: Doorbel
         "counters": {
             "sessions_started": client.sessions_started,
             "monitor_requests": client.monitor_requests,
+            "hangup_refreshes_scheduled": bridge.hangup_refreshes,
             "video_frames": bridge.video_frames,
             "audio_packets": bridge.audio_packets,
             "mic_packets": bridge.mic_packets,

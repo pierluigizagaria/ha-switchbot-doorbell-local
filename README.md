@@ -100,10 +100,17 @@ automatic wake in the integration options if your dashboard is always open.
 The [Doorbell Companion automation](https://github.com/Niek/doorbell-companion/blob/main/app/assets/doorbell_automation.json)
 announces a ring and reports when a call is answered or the last participant leaves.
 The integration matches these events to the camera. For 30 seconds after the
-notification, new sessions are treated as previews. This also applies if you open
-the same camera in HA during that window, since WebRTC does not identify which
-app started a session. Answering keeps video awake even with the microphone muted.
+notification, new sessions default to previews. The integration uses WebRTC
+track order to recognize a separate HA view during a ring or Companion call.
+The current HA player requests audio before video, while Companion requests
+video first for this camera. This is a hint, so other players or future app
+versions may behave differently. A live dashboard also counts as an HA view.
+Answering in Companion keeps video awake even with the microphone muted.
 Without those events, normal WebRTC session handling applies.
+
+When someone hangs up on the physical monitor, HA renews video if a separate
+view or an answered Companion call still needs it. A preview alone cannot
+trigger this renewal. The original battery deadline still applies.
 
 Speak with the microphone enabled to request the conversation. Muting releases
 speech after a short idle period while viewing continues. HA stops renewing video

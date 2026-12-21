@@ -64,6 +64,8 @@ class DoorbellBridge:
         self._warned = False
         self._blocked = False
         self._connected = False
+        self._other_talking = False
+        self.hangup_refreshes = 0
         self.video_frames = 0
         self.audio_packets = 0
         self.mic_packets = 0
@@ -118,6 +120,8 @@ class DoorbellBridge:
 
     def _state(self, state: DoorbellState) -> None:
         was_connected, self._connected = self._connected, state.connected
+        was_other_talking = self._other_talking
+        self._other_talking = state.connected and state.talk_owner not in (0, self.client.id)
         if not state.connected:
             self._talk_buf = b""
             self._talk_last_sample = 0
@@ -127,6 +131,11 @@ class DoorbellBridge:
                 self._next_refresh = 0.0
             elif self.views.active:
                 self._start_monitor()
+        elif was_other_talking and state.talk_owner == 0 and self.monitoring and self.views.active:
+            # Renew on the next watchdog tick, after battery and viewer checks.
+            # The physical handset has released speech, not our independent view.
+            self._next_refresh = 0.0
+            self.hangup_refreshes += 1
         # pushplay can precede the first frame. Give each new call its own timeout,
         # without extending it on unrelated status updates.
         if not state.streaming:
@@ -163,12 +172,12 @@ class DoorbellBridge:
         else:
             self.close_view("rtsp")
 
-    def open_view(self, session: str) -> None:
+    def open_view(self, session: str, *, ha_view: bool = False) -> None:
         now = time.monotonic()
         if session in self.views.sessions:
             return
         allowed = now >= self._auto_after
-        self.views.opened(session, now, self.auto_monitor and allowed)
+        self.views.opened(session, now, self.auto_monitor and allowed, ha_view=ha_view)
         if allowed:
             self._blocked = False
         if self.views.active:
