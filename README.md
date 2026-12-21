@@ -12,7 +12,8 @@ firmware offers to extra indoor screens, and gets:
 No SwitchBot cloud at runtime, no Camera Account / RTSP set-up on the device, no extra
 hardware: only Home Assistant's Bluetooth (adapter or ESPHome proxy) and Wi‑Fi.
 
-This is an experimental integration. The bridge has been tested with a real kit.
+This is an experimental integration. The bridge has been tested with one real kit
+on monitor firmware 2.02.033. Other firmware versions need field testing.
 Full end-to-end testing with [Doorbell Companion](https://github.com/Niek/doorbell-companion)
 is still in progress. For discovery,
 the camera and the doorbell event live on the same device.
@@ -41,9 +42,11 @@ The protocol is documented in [docs/PROTOCOL.md](docs/PROTOCOL.md).
 
 - Home Assistant 2026.4 or newer, with the built-in go2rtc (default).
 - A Bluetooth adapter or ESPHome Bluetooth proxy within range of the indoor monitor.
-- The monitor's IP address (give it a DHCP reservation) and its Bluetooth address.
-- The monitor's BLE **key id** and **encryption key**. Either enter them, or let the
-  integration fetch them once from your SwitchBot account (the password is not stored).
+- The indoor monitor's Bluetooth address and a stable LAN address. Home Assistant
+  can read the IP over Bluetooth during setup. A DHCP reservation keeps it stable.
+- Each monitor needs its own BLE key. Try the linked SwitchBot account during setup
+  or enter the key manually. Account retrieval has been tested with simulated
+  responses only. It depends on SwitchBot returning a key for the selected monitor.
 - For talk-back, use a Home Assistant version with **Settings → System → Labs →
   Two-way audio** (tested capability on Core 2026.12.3). Enable it, use WebRTC,
   and grant the client microphone permission.
@@ -56,9 +59,16 @@ The protocol is documented in [docs/PROTOCOL.md](docs/PROTOCOL.md).
    `custom_components/switchbot_doorbell_local` into `config/custom_components`.
 3. Restart Home Assistant Core, then open **Settings → Devices & services → Add
    integration → SwitchBot Video Doorbell (Local)**.
-4. Enter the indoor monitor's IP and Bluetooth address, then choose the key source.
-   The integration stores the monitor's BLE key in the Home Assistant config entry.
-   Keep backups private.
+4. Choose the **indoor monitor** by Bluetooth address. The list may include other
+   SwitchBot devices. You can also type the address. Leave the IP blank for automatic
+   detection or enter the IP of that same monitor.
+5. Choose **Use SwitchBot account** to request this monitor's key over the internet.
+   The integration discards the email and password after the request. If you already
+   have the key, **Enter Bluetooth key ID and key** works offline. Use the two-digit
+   hexadecimal ID and the 32-digit hexadecimal key for that monitor.
+6. Repeat for each kit. The last two bytes of the Bluetooth address appear in the
+   device name. Each monitor has its own camera, events and sensors. Home Assistant
+   saves the BLE key in the config entry, so keep backups private.
 
 For the first test, check **Connected to monitor**, press the doorbell, and verify
 the **Doorbell** event and camera on the device page. Open the live view during
@@ -68,8 +78,8 @@ the call, listen, and test the microphone while the indoor monitor is idle.
 
 | Entity | Notes |
 |---|---|
-| `camera.video_doorbell` | live only while the doorbell is awake (ring); snapshot cached at each ring |
-| `event.video_doorbell_doorbell` | `ring` |
+| `camera.*` | live only while the doorbell is awake (ring); snapshot cached at each ring |
+| `event.*` | `ring` |
 | `binary_sensor.*` | connected, live stream, call answered, talking from Home Assistant, motion, person |
 | `sensor.*` | battery, Wi‑Fi signal, lock state (last two disabled by default) |
 
@@ -92,8 +102,8 @@ python -m pip install pytest pytest-asyncio cryptography bleak
 python -m pytest
 ```
 
-Run an isolated Home Assistant smoke test with a simulated monitor from the
-repository root. This checks setup, the device and event, FFmpeg and unload.
+Run an isolated Home Assistant smoke test with two simulated monitors from the
+repository root. This checks account and manual setup, event isolation, FFmpeg and unload.
 
 ```sh
 docker run --rm --network none --entrypoint python \

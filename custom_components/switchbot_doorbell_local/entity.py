@@ -27,7 +27,7 @@ class DoorbellEntity(Entity):
             connections={(dr.CONNECTION_BLUETOOTH, hub.ble_address)},
             manufacturer="SwitchBot",
             model="Smart Video Doorbell",
-            name="Video Doorbell",
+            name=f"Video Doorbell ({hub.ble_address[-5:]})",
         )
 
     @property

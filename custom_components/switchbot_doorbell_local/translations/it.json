@@ -3,18 +3,18 @@
     "step": {
       "user": {
         "title": "SwitchBot Video Doorbell",
-        "description": "Home Assistant entra nel kit come monitor secondario. Inserisci l'indirizzo IP del monitor interno e il suo indirizzo Bluetooth (il monitor deve essere nel raggio di un adattatore o proxy Bluetooth di Home Assistant).",
+        "description": "Seleziona il monitor interno o inserisci il suo indirizzo Bluetooth. L'elenco può includere altri dispositivi SwitchBot. Lascia vuoto l'IP per rilevarlo via Bluetooth.",
         "data": {
-          "host": "Indirizzo IP del monitor",
+          "host": "Indirizzo IP del monitor (facoltativo)",
           "ble_address": "Indirizzo Bluetooth del monitor"
         }
       },
       "key_source": {
         "title": "Chiave Bluetooth del monitor",
-        "description": "Serve una volta la chiave Bluetooth del monitor, per chiedergli una chiave da monitor secondario.",
+        "description": "Ogni monitor ha una chiave Bluetooth diversa. Puoi provare a recuperarla con l'account associato al monitor o inserirla a mano. Home Assistant salva la chiave e opera in locale.",
         "menu_options": {
-          "manual_key": "Inserisci key id e chiave",
-          "account": "Recuperala con il mio account SwitchBot (password non salvata)"
+          "account": "Usa l'account SwitchBot",
+          "manual_key": "Inserisci ID e chiave Bluetooth"
         }
       },
       "manual_key": {
@@ -26,7 +26,7 @@
       },
       "account": {
         "title": "Account SwitchBot",
-        "description": "Usato una sola volta per scaricare la chiave Bluetooth del monitor. Password e account non vengono salvati.",
+        "description": "L'accesso serve solo per richiedere la chiave di questo monitor. Email e password non vengono salvate. Se SwitchBot non restituisce la chiave, puoi inserirla manualmente.",
         "data": {
           "username": "E-mail",
           "password": "Password"
@@ -36,11 +36,13 @@
     "error": {
       "invalid_mac": "Indirizzo Bluetooth non valido",
       "invalid_key_format": "Il key id deve avere 2 caratteri esadecimali e la chiave 32",
-      "account_failed": "Impossibile recuperare la chiave dall'account SwitchBot",
+      "account_failed": "Chiave non disponibile. Verifica che il monitor sia associato a questo account o inserisci la chiave manualmente.",
       "ble_not_found": "Nessun adattatore o proxy Bluetooth vede il monitor",
       "ble_refused": "Il monitor ha rifiutato la chiave Bluetooth",
       "cannot_connect": "Il monitor non ha accettato la connessione da monitor secondario",
-      "unknown": "Errore inatteso"
+      "unknown": "Errore inatteso",
+      "invalid_auth": "Accesso a SwitchBot non riuscito. Verifica le credenziali e riprova.",
+      "no_monitor_ip": "Il monitor non ha fornito un IP valido. Ripeti la configurazione indicando il suo IP."
     },
     "abort": {
       "already_configured": "Questo monitor è già configurato"

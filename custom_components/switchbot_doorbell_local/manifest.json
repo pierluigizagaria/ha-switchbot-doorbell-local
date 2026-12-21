@@ -12,5 +12,5 @@
   "issue_tracker": "https://github.com/pierluigizagaria/ha-switchbot-doorbell-local/issues",
   "loggers": ["custom_components.switchbot_doorbell_local"],
   "requirements": ["PySwitchbot>=2.0.0"],
-  "version": "0.1.0"
+  "version": "0.1.1"
 }

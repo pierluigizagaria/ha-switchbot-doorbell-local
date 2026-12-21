@@ -6,12 +6,70 @@ import shutil
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
+from aiohttp.resolver import ThreadedResolver
 from homeassistant import bootstrap, loader
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
 DOMAIN = "switchbot_doorbell_local"
 ADDRESS = "02:00:00:00:00:01"
+SECOND = "02:00:00:00:00:AB"
+
+
+async def check_second_monitor(hass, cf, first, first_ring):
+    """Set up another monitor through the account path using synthetic responses."""
+    flow = hass.config_entries.flow
+    step = await flow.async_init(DOMAIN, context={"source": "user"})
+    duplicate = await flow.async_configure(step["flow_id"], {"ble_address": ADDRESS.replace(":", "-")})
+    assert duplicate["reason"] == "already_configured", duplicate
+    step = await flow.async_init(DOMAIN, context={"source": "user"})
+    fid = step["flow_id"]
+    step = await flow.async_configure(fid, {"ble_address": SECOND.replace(":", "").lower()})
+    assert step["menu_options"][0] == "account"
+    step = await flow.async_configure(fid, {"next_step_id": "account"})
+    assert step["step_id"] == "account"
+    login = {"username": "demo@example.invalid", "password": "test-only"}
+    # Docker --network none has no multicast interface for HA's zeroconf resolver.
+    with patch(
+        "homeassistant.helpers.aiohttp_client._async_get_or_create_resolver", return_value=ThreadedResolver()
+    ):
+        session = cf.async_get_clientsession(hass)
+    responses = [
+        cf.SwitchbotAuthenticationError("rejected"),
+        {"key_id": "02", "encryption_key": None},
+        {"key_id": "02", "encryption_key": "BB" * 16},
+    ]
+    with patch.object(
+        cf.SwitchbotLock, "async_retrieve_encryption_key", AsyncMock(side_effect=responses)
+    ) as fetch:
+        for error in ("invalid_auth", "account_failed"):
+            step = await flow.async_configure(fid, login)
+            assert step.get("errors") == {"base": error}, (error, step.get("errors"), fetch.await_count)
+            assert cf.fetch_repeater_info.await_count == 1
+        step = await flow.async_configure(fid, login)
+        assert fetch.await_args.args == (session, SECOND, login["username"], login["password"])
+        assert step["type"] == "create_entry", step
+        await hass.async_block_till_done()
+
+    entry = step["result"]
+    assert set(entry.data) == {"ble_address", "host", "key_id", "encryption_key", "repeater_mac"}
+    assert entry.unique_id == SECOND and entry.data["host"] == "192.0.2.2"
+    assert entry.data["encryption_key"] == "bb" * 16
+    assert cf.fetch_repeater_info.await_args.args[1:] == ("02", "bb" * 16)
+    assert cf.handshake.await_args.args[0] == "192.0.2.2"
+    assert first.data["encryption_key"] == "aa" * 16 and first.data["host"] == "127.0.0.1"
+    assert entry.data["repeater_mac"] != first.data["repeater_mac"]
+    assert entry.runtime_data.stream_url != first.runtime_data.stream_url
+    entities = er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
+    assert len(entities) == 11
+    second_ring = next(e for e in entities if e.domain == "event")
+    assert second_ring.device_id != first_ring.device_id
+    entry.runtime_data._on_ring()
+    await hass.async_block_till_done()
+    assert hass.states.get(second_ring.entity_id).attributes["event_type"] == "ring"
+    assert hass.states.get(first_ring.entity_id).state == "unknown"
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    print("PASS: simulated account, retries, automatic IP, duplicate prevention, two independent kits")
 
 
 async def check_snapshot(hub):
@@ -54,15 +112,23 @@ async def main():
 
         flow = hass.config_entries.flow
         with (
-            patch.object(cf.bluetooth, "async_discovered_service_info", return_value=[]),
+            patch.object(cf.bluetooth, "async_discovered_service_info", return_value=[
+                SimpleNamespace(name="Test monitor", address=a, manufacturer_data={2409: b""})
+                for a in (ADDRESS, SECOND)
+            ]),
             patch.object(cf.bluetooth, "async_ble_device_from_address", return_value=object()),
-            patch.object(cf, "fetch_repeater_info", AsyncMock(return_value=SimpleNamespace(key="test"))),
+            patch.object(cf, "fetch_repeater_info", AsyncMock(
+                return_value=SimpleNamespace(key="test", master_ip="192.0.2.2")
+            )),
             patch.object(cf, "handshake", AsyncMock()),
             patch.object(RepeaterClient, "start"),
         ):
             step = await flow.async_init(DOMAIN, context={"source": "user"})
             assert step["step_id"] == "user", step
             fid = step["flow_id"]
+            with patch.object(cf.bluetooth, "async_ble_device_from_address", return_value=None):
+                step = await flow.async_configure(fid, {"ble_address": ADDRESS})
+                assert step["errors"] == {"ble_address": "ble_not_found"}
             step = await flow.async_configure(fid, {"host": "127.0.0.1", "ble_address": ADDRESS})
             assert step["step_id"] == "key_source", step
             step = await flow.async_configure(fid, {"next_step_id": "manual_key"})
@@ -79,6 +145,7 @@ async def main():
             ring = next(e for e in entities if e.domain == "event")
             assert camera.device_id and camera.device_id == ring.device_id
             assert DoorbellCamera(hub).camera_entity_capabilities.two_way_audio
+            await check_second_monitor(hass, cf, entry, ring)
             events = []
             hass.bus.async_listen(f"{DOMAIN}_ring", events.append)
             hub.bridge.client._set_connected(True)

@@ -3,18 +3,18 @@
     "step": {
       "user": {
         "title": "SwitchBot Video Doorbell",
-        "description": "Home Assistant joins the kit as a secondary monitor. Enter the IP address of the indoor monitor and its Bluetooth address (the monitor must be in range of a Home Assistant Bluetooth adapter or proxy).",
+        "description": "Select the indoor monitor or enter its Bluetooth address. Other SwitchBot devices may also appear. Leave the IP address blank to detect it over Bluetooth.",
         "data": {
-          "host": "Monitor IP address",
+          "host": "Monitor IP address (optional)",
           "ble_address": "Monitor Bluetooth address"
         }
       },
       "key_source": {
         "title": "Monitor Bluetooth key",
-        "description": "The integration needs the monitor's Bluetooth encryption key once, to ask it for a secondary-monitor key.",
+        "description": "Each monitor has its own Bluetooth key. Try retrieving it with the linked SwitchBot account or enter it manually. Home Assistant stores the key and operates locally.",
         "menu_options": {
-          "manual_key": "Enter key id and encryption key",
-          "account": "Fetch it with my SwitchBot account (password not stored)"
+          "account": "Use SwitchBot account",
+          "manual_key": "Enter Bluetooth key ID and key"
         }
       },
       "manual_key": {
@@ -26,7 +26,7 @@
       },
       "account": {
         "title": "SwitchBot account",
-        "description": "Used once to download the monitor's Bluetooth key. Neither the password nor the account are stored.",
+        "description": "Sign in once to request the key for this monitor. Your email and password are not stored. If SwitchBot does not provide the key, you can enter it manually.",
         "data": {
           "username": "E-mail",
           "password": "Password"
@@ -36,11 +36,13 @@
     "error": {
       "invalid_mac": "Not a valid Bluetooth address",
       "invalid_key_format": "Key id must be 2 and the key 32 hexadecimal characters",
-      "account_failed": "Could not fetch the key from the SwitchBot account",
+      "account_failed": "Could not retrieve a valid key. Check that the monitor is linked to this account or enter the key manually.",
       "ble_not_found": "No Bluetooth adapter or proxy can see the monitor",
       "ble_refused": "The monitor refused the Bluetooth key",
       "cannot_connect": "The monitor did not accept the secondary-monitor connection",
-      "unknown": "Unexpected error"
+      "unknown": "Unexpected error",
+      "invalid_auth": "SwitchBot sign-in failed. Check your credentials and try again.",
+      "no_monitor_ip": "The monitor did not report a valid IP address. Start setup again and enter the monitor IP address."
     },
     "abort": {
       "already_configured": "This monitor is already configured"
