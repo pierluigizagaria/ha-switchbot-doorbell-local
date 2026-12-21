@@ -1,6 +1,4 @@
-<img src="custom_components/switchbot_doorbell_local/brand/icon.png" width="88" alt="SwitchBot Video Doorbell (Local)">
-
-# SwitchBot Video Doorbell (Local) for Home Assistant
+# ![SwitchBot Video Doorbell (Local) for Home Assistant](docs/banner.webp)
 
 Local integration for the **SwitchBot Smart Video Doorbell with indoor monitor**.
 Home Assistant joins the kit as a **secondary monitor**, the role the monitor's own
