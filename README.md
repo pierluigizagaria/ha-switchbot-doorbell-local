@@ -90,28 +90,38 @@ the call, listen, and test the microphone while the indoor monitor is idle.
 
 ## Live view and calls
 
-Open the camera or turn on **Monitor** to request video without ringing the
-doorbell. The Monitor switch shows the viewing request. The **Live stream**
-sensor reports the stream separately. A camera preview image alone does not wake
-the outdoor unit. A live dashboard card, stream preload or Doorbell Companion
-connecting before pickup can count as a viewer. Disable automatic wake in
-the integration options if you only want manual viewing.
+Open the camera in Home Assistant or use **View live** in Doorbell Companion.
+Each WebRTC session can request video without taking the microphone. The last
+session to close releases the request. The outdoor unit can continue sending
+video briefly, or longer if someone is using the physical display. Snapshots,
+RTSP preload and a lingering go2rtc source alone do not request wake-up.
+Use WebRTC for on-demand video. An HLS-only client can view an already awake
+doorbell. A live dashboard can create WebRTC sessions automatically. Disable
+automatic wake in the integration options if your dashboard is always open.
 
-Viewing leaves the talk channel free. Use the microphone in Home Assistant or
-Doorbell Companion and speak to request it. Muting releases speech after a short
-idle period while viewing continues. Closing the last video client or turning off
-Monitor releases HA's request. The device may keep sending video briefly.
+The [Doorbell Companion automation](https://github.com/Niek/doorbell-companion/blob/main/app/assets/doorbell_automation.json)
+announces a ring and reports when a call is answered or the last participant leaves.
+The integration matches these events to the camera. For 30 seconds after the
+notification, new sessions are treated as previews. This also applies if you open
+the same camera in HA during that window, since WebRTC does not identify which
+app started a session. Answering keeps video awake even with the microphone muted.
+Without those events, normal WebRTC session handling applies.
 
-Monitor has a two-minute limit by default, configurable from 30 to 300 seconds.
-Home Assistant shows a notification 15 seconds before the limit. To continue,
-turn Monitor on again. Avoid always-live cards on battery-powered installations.
+Speak with the microphone enabled to request the conversation. Muting releases
+speech after a short idle period while viewing continues. HA stops renewing video
+after two minutes by default (configurable from 30 to 300 seconds). A notification
+appears 15 seconds before that limit. Close the camera and reopen it after a
+15-second cooldown to request another session.
+
+Upgrading from 0.2.0 removes the separate Monitor switch. Remove references to
+that switch from your dashboards and automations. Existing camera and ring
+entities keep their IDs.
 
 ## Entities
 
 | Entity | Notes |
 |---|---|
 | `camera.*` | live view and cached ring snapshot |
-| `switch.*` | Monitor, a time-limited viewing request |
 | `event.*` | `ring` |
 | `binary_sensor.*` | connected, live stream, call answered, talking from Home Assistant, motion, person |
 | `sensor.*` | battery, Wi‑Fi signal, lock state (last two disabled by default) |

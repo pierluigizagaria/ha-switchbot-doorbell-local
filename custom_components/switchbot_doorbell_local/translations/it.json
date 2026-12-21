@@ -82,10 +82,10 @@
       "init": {
         "data": {
           "talk_volume": "Volume della voce al campanello (1-10)",
-          "auto_monitor": "Attiva Monitor quando si apre la diretta",
-          "monitor_timeout": "Durata massima di Monitor"
+          "auto_monitor": "Sveglia il campanello aprendo la diretta",
+          "monitor_timeout": "Limite di durata della diretta"
         },
-        "description": "La visione non occupa la conversazione. Le schede video sempre attive possono consumare batteria. Spegni l'avvio automatico per usare solo il comando Monitor."
+        "description": "La diretta WebRTC può svegliare il campanello. Disattiva il risveglio automatico se usi una dashboard sempre aperta. Puoi comunque rispondere da Doorbell Companion."
       }
     }
   },
@@ -131,11 +131,6 @@
       },
       "lock_state": {
         "name": "Stato serratura"
-      }
-    },
-    "switch": {
-      "monitor": {
-        "name": "Monitor"
       }
     }
   },

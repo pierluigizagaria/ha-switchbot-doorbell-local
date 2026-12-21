@@ -51,9 +51,11 @@ def test_monitor_without_talk_expires_and_does_not_loop(kit):
     hub._viewers_changed(False)
     hub._viewers_changed(True)
     assert not hub.monitoring and not hub.client.talk_requested
-    hub.set_monitor(True)
+    hub._viewers_changed(False)
+    clock.now += bridge.MONITOR_RETRY_DELAY
+    hub._viewers_changed(True)
     assert hub.monitoring
-    hub.set_monitor(False)
+    hub._viewers_changed(False)
     assert not hub.monitoring
 
 
@@ -89,14 +91,14 @@ def test_auto_monitor_disabled(kit):
     hub.auto_monitor = False
     hub._viewers_changed(True)
     assert not sent(hub)
-    hub.set_monitor(True)
+    hub._backchannel(b"\x91" * 160)
     hub._viewers_changed(False)
-    assert [m.data["countDown"] for m in sent(hub)] == [5, 0]
+    assert [m.data["countDown"] for m in sent(hub) if m.topic] == [5, 0]
 
 
 def test_reconnection_never_extends_battery_limit(kit):
     hub, clock = kit
-    hub.set_monitor(True)
+    hub.open_view("session")
     clock.now += 20
     hub.client._set_connected(False)
     hub._tick(clock.now)
@@ -107,6 +109,72 @@ def test_reconnection_never_extends_battery_limit(kit):
     clock.now += 10
     hub._tick(clock.now)
     assert not hub.monitoring and sent(hub)[-1].data["countDown"] == 0
+
+
+def test_preview_never_keeps_a_missed_ring_awake(kit):
+    hub, clock = kit
+    hub.companion_incoming("a")
+    hub.open_view("prewarm")
+    clock.now += 70
+    hub._tick(clock.now)
+    hub.companion_call("answered", "a", "late")
+    hub.close_view("prewarm")
+    assert not sent(hub)
+    hub.open_view("live")
+    assert hub.monitoring
+
+
+def test_shared_call_and_independent_viewer(kit):
+    hub, clock = kit
+    hub.open_view("dashboard")
+    hub.companion_incoming("a")
+    hub.open_view("phone1")
+    hub.companion_call("answered", "a", "owner")
+    hub.open_view("phone2")
+    hub.close_view("phone1")
+    hub.companion_call("ended", "b", "owner")
+    hub.companion_call("ended", "a", "other")
+    assert hub.views.call == ("a", "owner")
+    hub.companion_call("ended", "a", "owner")
+    assert hub.monitoring and hub.views.call is None
+    hub.close_view("dashboard")
+    assert not hub.monitoring
+    hub.close_view("phone2")
+    assert [m.data["countDown"] for m in sent(hub)] == [5, 0]
+
+
+def test_call_without_hangup_expires_after_last_connection(kit):
+    hub, clock = kit
+    hub.companion_incoming("a")
+    hub.companion_call("answered", "a", "call")
+    assert hub.monitoring
+    hub.open_view("phone")
+    hub.close_view("phone")
+    clock.now += 4
+    hub._tick(clock.now)
+    assert hub.monitoring
+    hub.open_view("reconnect")
+    clock.now += 5
+    hub._tick(clock.now)
+    assert hub.monitoring
+    hub.close_view("reconnect")
+    clock.now += 10
+    hub._tick(clock.now)
+    assert not hub.monitoring
+
+
+def test_companion_voice_released_on_hangup_without_waiting_for_socket(kit):
+    hub, _ = kit
+    hub.companion_incoming("a")
+    hub.open_view("preview")
+    hub.companion_call("answered", "a", "call")
+    assert hub.monitoring and not hub.client.talk_requested
+    hub._backchannel(b"\x91" * 160)
+    assert hub.client.talk_requested
+    hub.companion_call("ended", "a", "call")
+    assert not hub.monitoring and not hub.client.talk_requested
+    hub._backchannel(b"\x91" * 160)
+    assert not hub.monitoring
 
 
 async def test_rtsp_snapshot_and_overlapping_viewers(kit):

@@ -82,10 +82,10 @@
       "init": {
         "data": {
           "talk_volume": "Talk volume at the doorbell (1-10)",
-          "auto_monitor": "Start Monitor when opening live video",
-          "monitor_timeout": "Maximum Monitor duration"
+          "auto_monitor": "Wake the doorbell when opening live video",
+          "monitor_timeout": "Live view time limit"
         },
-        "description": "Viewing leaves the talk channel free. Always-live dashboards can use battery. Disable automatic wake to use the Monitor switch for viewing."
+        "description": "Opening a WebRTC live view can wake the doorbell. Disable automatic wake for always-on dashboards. You can still answer Doorbell Companion calls."
       }
     }
   },
@@ -131,11 +131,6 @@
       },
       "lock_state": {
         "name": "Lock state"
-      }
-    },
-    "switch": {
-      "monitor": {
-        "name": "Monitor"
       }
     }
   },

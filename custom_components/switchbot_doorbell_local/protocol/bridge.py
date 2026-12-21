@@ -16,6 +16,7 @@ from . import g711
 from .appmsg import AppMessage
 from .client import DoorbellState, KeyProvider, RepeaterClient
 from .rtsp import RtspServer
+from .views import ViewRequests
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -44,6 +45,7 @@ class DoorbellBridge:
         talk_volume: int = 5,
         monitor_timeout: int = 120,
         auto_monitor: bool = True,
+        track_webrtc: bool = False,
         on_monitor_warning: Callable[[], None] | None = None,
         on_state: Callable[[DoorbellState], None] | None = None,
         on_ring: Callable[[], None] | None = None,
@@ -53,6 +55,8 @@ class DoorbellBridge:
         self.talk_volume = talk_volume
         self.monitor_timeout = monitor_timeout
         self.auto_monitor = auto_monitor
+        self.views = ViewRequests()
+        self._track_webrtc = track_webrtc
         self._on_monitor_warning = on_monitor_warning
         self._monitor_deadline: float | None = None
         self._next_refresh = 0.0
@@ -78,7 +82,8 @@ class DoorbellBridge:
             rtsp_path or secrets.token_urlsafe(12),
             on_backchannel=self._backchannel,
             on_backchannel_closed=self._backchannel_closed,
-            on_viewers=self._viewers_changed,
+            # In HA a single persistent go2rtc source can serve many short sessions.
+            on_viewers=None if track_webrtc else self._viewers_changed,
         )
         self._talk_buf = b""
         self._talk_last_sample = 0
@@ -104,6 +109,7 @@ class DoorbellBridge:
         if self._watch:
             self._watch.cancel()
             await asyncio.gather(self._watch, return_exceptions=True)
+        self.views.reset()
         self._end_monitor("shutdown")
         await self.client.stop()
         await self.rtsp.stop()
@@ -119,8 +125,8 @@ class DoorbellBridge:
             if self.monitoring:
                 # Resume on the original deadline, even after repeated reconnects.
                 self._next_refresh = 0.0
-            elif self.rtsp.viewers:
-                self._viewers_changed(True)
+            elif self.views.active:
+                self._start_monitor()
         # pushplay can precede the first frame. Give each new call its own timeout,
         # without extending it on unrelated status updates.
         if not state.streaming:
@@ -151,23 +157,48 @@ class DoorbellBridge:
         return self._monitor_deadline is not None
 
     def _viewers_changed(self, active: bool) -> None:
-        if not active:
-            self._end_monitor("last viewer left")
-            if time.monotonic() >= self._auto_after:
-                self._blocked = False
-        elif time.monotonic() >= self._auto_after:
-            self._blocked = False
-            if self.auto_monitor:
-                self._start_monitor()
-
-    def set_monitor(self, active: bool) -> None:
-        """Manual switch. A deliberate start may override the automatic cooldown."""
-        self._blocked = not active and bool(self.rtsp.viewers)
+        """Only for the standalone RTSP bridge, which has no HA session events."""
         if active:
-            self._auto_after = 0.0
-            self._start_monitor()
+            self.open_view("rtsp")
         else:
-            self._end_monitor("manual stop")
+            self.close_view("rtsp")
+
+    def open_view(self, session: str) -> None:
+        now = time.monotonic()
+        if session in self.views.sessions:
+            return
+        allowed = now >= self._auto_after
+        self.views.opened(session, now, self.auto_monitor and allowed)
+        if allowed:
+            self._blocked = False
+        if self.views.active:
+            self._start_monitor()
+
+    def close_view(self, session: str) -> None:
+        if session not in self.views.sessions:
+            return
+        self.views.closed(session, time.monotonic())
+        if not self.views.sessions:
+            self._release_talk("last viewer left")
+        self._stop_if_unused("view closed")
+
+    def companion_incoming(self, ring: str) -> None:
+        self.views.incoming(ring, time.monotonic())
+
+    def companion_call(self, action: str, ring: str, call: str) -> None:
+        """Respond to the shared HA automation, never to individual phone hangups."""
+        if action == "answered" and self.views.answered(ring, call, time.monotonic()):
+            self._blocked = False
+            self._start_monitor()
+        elif action == "ended" and self.views.ended(ring, call):
+            if not self.views.viewers:
+                self._release_talk("call ended")
+                self._blocked = True
+            self._stop_if_unused("call ended")
+
+    def _stop_if_unused(self, reason: str) -> None:
+        if not self.views.active and not self.client.talk_requested:
+            self._end_monitor(reason)
 
     def _start_monitor(self) -> None:
         if self.monitoring or not self.client.connected:
@@ -191,7 +222,7 @@ class DoorbellBridge:
 
     def _backchannel(self, ulaw: bytes) -> None:
         self.mic_packets += 1
-        if self._blocked or not self.client.connected:
+        if self._blocked or not self.client.connected or (self._track_webrtc and not self.views.sessions):
             return
         now = time.monotonic()
         self._last_backchannel = now
@@ -211,6 +242,7 @@ class DoorbellBridge:
 
     def _backchannel_closed(self) -> None:
         self._release_talk("backchannel closed")
+        self._stop_if_unused("backchannel closed")
 
     def _release_talk(self, why: str) -> None:
         self._talk_buf = b""
@@ -220,6 +252,8 @@ class DoorbellBridge:
             self.client.set_talk(False, self.talk_volume)
 
     def _tick(self, now: float) -> None:
+        if self.views.expire(now):
+            self._release_talk("call disconnected")
         if self.client.talk_requested:
             if now - self._last_backchannel > BACKCHANNEL_GONE:
                 self._release_talk("no backchannel audio")
@@ -229,10 +263,14 @@ class DoorbellBridge:
             self.client.stream_ended()
         if self._monitor_deadline is None:
             return
+        if not self.views.active and not self.client.talk_requested:
+            self._end_monitor("no active requests")
+            return
         remaining = self._monitor_deadline - now
         if remaining <= 0:
             self._blocked = True
             self._auto_after = now + MONITOR_RETRY_DELAY
+            self.views.reset()
             self._end_monitor("battery limit")
             return
         if remaining <= MONITOR_WARNING and not self._warned:

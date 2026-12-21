@@ -102,7 +102,7 @@ async def check_second_monitor(hass, cf, first, first_ring):
     assert entry.data["repeater_mac"] != first.data["repeater_mac"]
     assert entry.runtime_data.stream_url != first.runtime_data.stream_url
     entities = er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
-    assert len(entities) == 12
+    assert len(entities) == 11
     second_ring = next(e for e in entities if e.domain == "event")
     assert second_ring.device_id != first_ring.device_id
     entry.runtime_data._on_ring()
@@ -187,6 +187,123 @@ async def check_snapshot(hub):
     print("PASS: H.264 and PCMU over RTSP/TCP, FFmpeg JPEG and snapshot cache")
 
 
+async def check_view_sessions(hass, hub, entity_id):
+    """Exercise the actual HA camera using an isolated WebRTC provider."""
+    from homeassistant.components import camera
+
+    entity = camera.get_camera_from_entity_id(hass, entity_id)
+    bridge = hub.bridge
+    provider = Mock(
+        domain="test",
+        async_is_supported=Mock(return_value=True),
+        async_register_camera=AsyncMock(),
+        async_unregister_camera=AsyncMock(),
+        async_on_webrtc_candidate=AsyncMock(),
+        async_handle_async_webrtc_offer=AsyncMock(),
+    )
+    remove = camera.async_register_webrtc_provider(hass, provider)
+    await hass.async_block_till_done()
+    try:
+        assert entity.webrtc_provider.domain == "test"
+        assert bridge.rtsp.on_viewers is None
+        await entity.async_handle_async_webrtc_offer("offer", "first", Mock())
+        await entity.async_handle_async_webrtc_offer("offer", "second", Mock())
+        await entity.async_on_webrtc_candidate("first", "candidate")
+        provider.async_on_webrtc_candidate.assert_awaited_once_with("first", "candidate")
+        assert bridge.monitoring and bridge.client.monitor_requests == 1
+        entity.close_webrtc_session("first")
+        assert bridge.monitoring
+        bridge._tick(bridge._monitor_deadline - 10)
+        assert hub._warning_active
+        entity.close_webrtc_session("second")
+        assert not bridge.monitoring and not hub._warning_active
+        assert provider.async_close_session.call_count == 2
+
+        async def event(name, **data):
+            hass.bus.async_fire("doorbell_companion_" + name, data)
+            await hass.async_block_till_done()
+
+        await event("send_call", ring_id="ring", doorbell={"camera_entity_id": entity_id})
+        await entity.async_handle_async_webrtc_offer("offer", "preview", Mock())
+        assert not bridge.monitoring
+        await event("call", action="answered", ring_id="ring", call_id="a", camera_entity_id="camera.other")
+        assert not bridge.monitoring
+        await event("call", action="answered", ring_id="ring", call_id="a", camera_entity_id=entity_id)
+        assert bridge.monitoring and not bridge.client.talk_requested
+        await event("call", action="ended", ring_id="ring", call_id="a", camera_entity_id=entity_id)
+        assert not bridge.monitoring
+        entity.close_webrtc_session("preview")
+        provider.async_handle_async_webrtc_offer.side_effect = (
+            lambda camera_, sdp, sid, send: send(camera.WebRTCError("failed", "test"))
+        )
+        await entity.async_handle_async_webrtc_offer("offer", "error", Mock())
+        assert not bridge.monitoring and not bridge.views.sessions
+        print("PASS: HA WebRTC sessions, provider errors, Companion preview, answer and hangup")
+    finally:
+        remove()
+        await hass.async_block_till_done()
+
+    # Negotiate with the bundled go2rtc on loopback. No camera or microphone needed.
+    import json
+    from aiohttp import ClientSession, ClientConnectionError
+    from homeassistant.components import go2rtc
+    from homeassistant.components.camera.webrtc import WebRTCAnswer, WebRTCError
+
+    url = "http://127.0.0.1:1984"
+    config_path = Path("/tmp/ha-test/go2rtc.yaml")
+    config_path.write_text(json.dumps({
+            "api": {"listen": "127.0.0.1:1984"},
+            "rtsp": {"listen": "127.0.0.1:8554"},
+            "webrtc": {"listen": "127.0.0.1:8555/tcp", "ice_servers": []},
+        }))
+    process = await asyncio.create_subprocess_exec("go2rtc", "-config", str(config_path))
+    try:
+        async with ClientSession() as session:
+            for attempt in range(50):
+                try:
+                    async with session.get(url + "/api") as response:
+                        response.raise_for_status()
+                    break
+                except ClientConnectionError:
+                    await asyncio.sleep(0.1)
+            api = go2rtc.Go2RtcRestClient(session, url)
+            native = go2rtc.WebRTCProvider(hass, url, session, api)
+            await native.initialize()
+            remove = camera.async_register_webrtc_provider(hass, native)
+            await hass.async_block_till_done()
+            try:
+                assert entity.webrtc_provider.domain == "go2rtc"
+                offer = "\r\n".join([
+                    "v=0", "o=- 123 1 IN IP4 127.0.0.1", "s=-", "t=0 0", "a=group:BUNDLE 0",
+                    "a=fingerprint:sha-256 " + ":".join(["AB"] * 32),
+                    "m=video 9 UDP/TLS/RTP/SAVPF 96", "c=IN IP4 0.0.0.0",
+                    "a=mid:0", "a=recvonly", "a=rtcp-mux", "a=setup:actpass",
+                    "a=ice-ufrag:test", "a=ice-pwd:syntheticTestForLoopbackOnly",
+                    "a=rtpmap:96 H264/90000", "a=fmtp:96 packetization-mode=1;profile-level-id=42e01f", "",
+                ])
+                queue = asyncio.Queue()
+                await entity.async_handle_async_webrtc_offer(offer, "native", queue.put_nowait)
+                async with asyncio.timeout(10):
+                    while True:
+                        message = await queue.get()
+                        assert not isinstance(message, WebRTCError), message.message.replace(bridge.stream_url, "test")
+                        if isinstance(message, WebRTCAnswer):
+                            assert "H264" in message.answer
+                            break
+                assert bridge.monitoring
+                entity.close_webrtc_session("native")
+                assert not bridge.monitoring and not bridge.views.sessions
+            finally:
+                remove()
+                await hass.async_block_till_done()
+                await native.teardown()
+        print("PASS: native go2rtc, real WebRTC offer/answer and close on loopback")
+    finally:
+        if process.returncode is None:
+            process.terminate()
+        await process.wait()
+
+
 async def main():
     config = Path("/tmp/ha-test")
     shutil.copytree(Path(__file__).resolve().parents[1] / "custom_components", config / "custom_components")
@@ -244,8 +361,8 @@ async def main():
             start.assert_called_once_with(("test", bytes(16)))
             assert not hass.data[DOMAIN]
             entities = er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
-            assert len(entities) == 12, [e.entity_id for e in entities]
-            monitor = next(e for e in entities if e.domain == "switch")
+            assert len(entities) == 11, [e.entity_id for e in entities]
+            assert not any(e.domain == "switch" for e in entities)
             camera = next(e for e in entities if e.domain == "camera")
             ring = next(e for e in entities if e.domain == "event")
             assert camera.device_id and camera.device_id == ring.device_id
@@ -256,17 +373,7 @@ async def main():
             hass.bus.async_listen(f"{DOMAIN}_ring", events.append)
             hub.bridge.client._set_connected(True)
             hub.bridge.client._channels = {1: Mock(), 2: Mock()}
-            for action, expected in (("turn_on", "on"), ("turn_off", "off")):
-                await hass.services.async_call("switch", action, {"entity_id": monitor.entity_id}, blocking=True)
-                await hass.async_block_till_done()
-                assert hass.states.get(monitor.entity_id).state == expected
-                assert hub.state.talk_owner == 0
-                if expected == "on":
-                    hub.bridge._tick(hub.bridge._monitor_deadline - 10)
-                    assert hub._warning_active
-                else:
-                    assert not hub._warning_active
-            assert hub.bridge.client._channels[2].kcp.send.call_count == 3
+            await check_view_sessions(hass, hub, camera.entity_id)
             hub._on_ring()
             await hass.async_block_till_done()
             assert events[0].data["device_id"] == camera.device_id
@@ -274,7 +381,19 @@ async def main():
             assert hass.states.get(camera.entity_id).state == "idle"
             await check_snapshot(hub)
             assert await hass.config_entries.async_unload(entry.entry_id)
-            print("PASS: single session handoff, 12 entities, Monitor on/off, camera, audio flag, ring and unload")
+            registry = er.async_get(hass)
+            legacy = registry.async_get_or_create(
+                "switch", DOMAIN, f"{ADDRESS}_monitor", config_entry=entry,
+                suggested_object_id="renamed_monitor",
+            )
+            assert await hass.config_entries.async_setup(entry.entry_id)
+            await hass.async_block_till_done()
+            assert registry.async_get(legacy.entity_id) is None
+            assert registry.async_get(camera.entity_id).device_id == camera.device_id
+            assert registry.async_get(ring.entity_id).device_id == ring.device_id
+            assert await hass.config_entries.async_unload(entry.entry_id)
+            print("PASS: upgrade from legacy switch, camera and ring kept")
+            print("PASS: single session handoff, 11 entities, camera, audio flag, ring and unload")
     finally:
         await hass.async_stop()
 

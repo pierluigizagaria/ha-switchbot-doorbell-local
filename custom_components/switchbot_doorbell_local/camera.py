@@ -2,13 +2,58 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 from homeassistant.components import camera
-from homeassistant.components.camera import Camera, CameraEntityFeature
-from homeassistant.core import HomeAssistant
+from homeassistant.components.camera import Camera, CameraEntityFeature, WebRTCError
+from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import DoorbellConfigEntry
 from .entity import DoorbellEntity
+from .protocol.bridge import DoorbellBridge
+
+
+class _SessionProvider:
+    """Track HA session lifetimes while delegating negotiation and media to go2rtc."""
+
+    def __init__(self, provider, bridge: DoorbellBridge) -> None:
+        self.provider = provider
+        self.bridge = bridge
+        self._sessions: set[str] = set()
+
+    def __getattr__(self, name):
+        return getattr(self.provider, name)
+
+    async def async_handle_async_webrtc_offer(self, camera, offer_sdp, session_id, send_message):
+        @callback
+        def receive(message):
+            if isinstance(message, WebRTCError):
+                self._forget(session_id)
+            send_message(message)
+
+        self._sessions.add(session_id)
+        try:
+            self.bridge.open_view(session_id)
+            await self.provider.async_handle_async_webrtc_offer(camera, offer_sdp, session_id, receive)
+        except BaseException:
+            self._forget(session_id)
+            raise
+
+    @callback
+    def _forget(self, session_id: str) -> None:
+        self._sessions.discard(session_id)
+        self.bridge.close_view(session_id)
+
+    @callback
+    def async_close_session(self, session_id: str) -> None:
+        self._forget(session_id)
+        self.provider.async_close_session(session_id)
+
+    async def async_unregister_camera(self, camera) -> None:
+        for session_id in tuple(self._sessions):
+            self._forget(session_id)
+        await self.provider.async_unregister_camera(camera)
 
 
 async def async_setup_entry(
@@ -27,6 +72,41 @@ class DoorbellCamera(DoorbellEntity, Camera):
         DoorbellEntity.__init__(self, hub, "camera")
         Camera.__init__(self)
         self._attr_translation_key = None
+        self._session_provider: _SessionProvider | None = None
+
+    async def _async_get_supported_webrtc_provider(self, fn):
+        # Overriding Camera.async_handle_async_webrtc_offer would disable HA's provider
+        # discovery. Wrap only the provider HA selected for this camera.
+        provider = await super()._async_get_supported_webrtc_provider(fn)
+        if provider is None:
+            self._session_provider = None
+        elif self._session_provider is None or self._session_provider.provider is not provider:
+            self._session_provider = _SessionProvider(provider, self.hub.bridge)
+        return self._session_provider
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        self.async_on_remove(self.hass.bus.async_listen("doorbell_companion_send_call", self._incoming))
+        self.async_on_remove(self.hass.bus.async_listen("doorbell_companion_call", self._call))
+
+    @callback
+    def _incoming(self, event: Event) -> None:
+        doorbell = event.data.get("doorbell")
+        ring = event.data.get("ring_id")
+        if (
+            isinstance(doorbell, Mapping) and doorbell.get("camera_entity_id") == self.entity_id
+            and isinstance(ring, str) and ring
+        ):
+            self.hub.bridge.companion_incoming(ring)
+
+    @callback
+    def _call(self, event: Event) -> None:
+        data = event.data
+        if data.get("camera_entity_id") != self.entity_id:
+            return
+        ring, call = data.get("ring_id"), data.get("call_id")
+        if isinstance(ring, str) and ring and isinstance(call, str) and call:
+            self.hub.bridge.companion_call(data.get("action"), ring, call)
 
     @property
     def is_streaming(self) -> bool:

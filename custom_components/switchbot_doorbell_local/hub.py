@@ -59,6 +59,7 @@ class DoorbellHub:
             talk_volume=entry.options.get(CONF_TALK_VOLUME, DEFAULT_TALK_VOLUME),
             monitor_timeout=entry.options.get(CONF_MONITOR_TIMEOUT, DEFAULT_MONITOR_TIMEOUT),
             auto_monitor=entry.options.get(CONF_AUTO_MONITOR, True),
+            track_webrtc=True,
             on_monitor_warning=self._monitor_warning,
             on_state=self._on_state,
             on_ring=self._on_ring,
@@ -113,10 +114,11 @@ class DoorbellHub:
     def _monitor_warning(self) -> None:
         self._warning_active = True
         message = (
-            "La diretta termina tra 15 secondi per risparmiare la batteria. "
-            "Per continuare, riattiva Monitor dopo la chiusura."
+            "Tra 15 secondi Home Assistant smetterà di mantenere attiva la diretta per "
+            "risparmiare la batteria. Per continuare, chiudi la camera e riaprila dopo 15 secondi."
             if self.hass.config.language == "it" else
-            "Live view ends in 15 seconds to save battery. Turn Monitor back on afterwards to continue."
+            "Home Assistant will stop keeping the video awake in 15 seconds to save battery. "
+            "To continue, close the camera and reopen it after 15 seconds."
         )
         persistent_notification.async_create(
             self.hass, message, title=self.entry.title, notification_id=self._warning_id
