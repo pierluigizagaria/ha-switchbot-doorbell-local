@@ -4,7 +4,7 @@ import asyncio
 from pathlib import Path
 import shutil
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 from urllib.parse import parse_qs, urlsplit
 
 from aiohttp.resolver import ThreadedResolver
@@ -102,7 +102,7 @@ async def check_second_monitor(hass, cf, first, first_ring):
     assert entry.data["repeater_mac"] != first.data["repeater_mac"]
     assert entry.runtime_data.stream_url != first.runtime_data.stream_url
     entities = er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
-    assert len(entities) == 11
+    assert len(entities) == 12
     second_ring = next(e for e in entities if e.domain == "event")
     assert second_ring.device_id != first_ring.device_id
     entry.runtime_data._on_ring()
@@ -181,6 +181,7 @@ async def check_snapshot(hub):
         await asyncio.sleep(0.04)
     image = await snapshot
     assert image and image.startswith(b"\xff\xd8")
+    assert not hub.bridge.monitoring
     hub.state.streaming = False
     assert await hub.async_snapshot() == image
     print("PASS: H.264 and PCMU over RTSP/TCP, FFmpeg JPEG and snapshot cache")
@@ -219,8 +220,8 @@ async def main():
             patch.object(cf, "fetch_repeater_info", AsyncMock(
                 return_value=SimpleNamespace(key="test", master_ip="192.0.2.2")
             )),
-            patch.object(cf, "handshake", AsyncMock()),
-            patch.object(RepeaterClient, "start"),
+            patch.object(cf, "handshake", AsyncMock(return_value=bytes(16))),
+            patch.object(RepeaterClient, "start") as start,
         ):
             step = await check_discovery(hass, cf, ads)
             assert step["step_id"] == "user", step
@@ -240,8 +241,11 @@ async def main():
             entry = step["result"]
             assert entry.state.value == "loaded", entry.state
             hub = entry.runtime_data
+            start.assert_called_once_with(("test", bytes(16)))
+            assert not hass.data[DOMAIN]
             entities = er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
-            assert len(entities) == 11, [e.entity_id for e in entities]
+            assert len(entities) == 12, [e.entity_id for e in entities]
+            monitor = next(e for e in entities if e.domain == "switch")
             camera = next(e for e in entities if e.domain == "camera")
             ring = next(e for e in entities if e.domain == "event")
             assert camera.device_id and camera.device_id == ring.device_id
@@ -251,6 +255,18 @@ async def main():
             events = []
             hass.bus.async_listen(f"{DOMAIN}_ring", events.append)
             hub.bridge.client._set_connected(True)
+            hub.bridge.client._channels = {1: Mock(), 2: Mock()}
+            for action, expected in (("turn_on", "on"), ("turn_off", "off")):
+                await hass.services.async_call("switch", action, {"entity_id": monitor.entity_id}, blocking=True)
+                await hass.async_block_till_done()
+                assert hass.states.get(monitor.entity_id).state == expected
+                assert hub.state.talk_owner == 0
+                if expected == "on":
+                    hub.bridge._tick(hub.bridge._monitor_deadline - 10)
+                    assert hub._warning_active
+                else:
+                    assert not hub._warning_active
+            assert hub.bridge.client._channels[2].kcp.send.call_count == 3
             hub._on_ring()
             await hass.async_block_till_done()
             assert events[0].data["device_id"] == camera.device_id
@@ -258,7 +274,7 @@ async def main():
             assert hass.states.get(camera.entity_id).state == "idle"
             await check_snapshot(hub)
             assert await hass.config_entries.async_unload(entry.entry_id)
-            print("PASS: config flow, 11 entities, camera, two-way audio flag, ring and unload")
+            print("PASS: single session handoff, 12 entities, Monitor on/off, camera, audio flag, ring and unload")
     finally:
         await hass.async_stop()
 

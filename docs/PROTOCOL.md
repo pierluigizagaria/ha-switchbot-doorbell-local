@@ -40,7 +40,8 @@ The secondary's id is the last two bytes of the MAC it presents.
 
 Standard ikcp segments (`conv, cmd 81/82/83/84, frg, wnd, ts, sn, una, len`), mtu 1400.
 `conv = counter << 24 | channel << 16 | id`; channels: `0` HD, `1` SD, `2` DATA.
-A heartbeat (type 3) is sent on each channel every second; the master drops silent sessions.
+The secondary uses SD and DATA, each with a heartbeat (type 3) every second.
+The integration waits for both channels to answer before reporting a connection.
 
 ## 4. Application messages
 
@@ -53,7 +54,7 @@ u64 ts @32, u64 ts @40, ba dc 00 00 @52`, followed by `len` bytes.
 | 1 | H.264 Annex‑B (other frames), plaintext |
 | 2 | PCM 16-bit mono 16 kHz (codec 4) |
 | 3 | heartbeat |
-| 8 | module message: `u32 msg_id, u32 module, u32 2, u32 1` + `topic=json` or `json\0` |
+| 8 | module message: `u32 msg_id, u32 module, u32 method, u32 value_type` + `topic=json` or `json\0` |
 
 Topics on the DATA channel: `main/displayParams` (`dingdong` = ring, `batLevel`, `human`,
 `motion`, `wifiSignal`), `main/talkStatus` (`talkStatus` = id of the monitor holding the call),
@@ -61,7 +62,16 @@ Topics on the DATA channel: `main/displayParams` (`dingdong` = ring, `batLevel`,
 
 Modules of the master's message center: `0` main, `1` media, `2` lvgl (UI), `3` repeater.
 
-## 5. Talking
+## 5. Monitor mode
+
+On firmware 2.02.033 the secondary's display sends a type-8 message on DATA
+with header `<4I 0, 2, 4, 1>` followed by `slave/keepLive=` and a JSON object.
+The fields are `timestamp` (monotonic milliseconds), `countDown` (5 while
+viewing, 0 to release), and `mac` (the secondary's own twelve uppercase hex
+digits). Renew every five seconds only while live viewing is requested. The
+indoor monitor separately tracks the viewer's expiry and the conversation owner.
+
+## 6. Talking
 
 1. Send on DATA a type-8 message `msg_id 0x1a`, module `1`:
    `{"timestamp":…,"type":"lvglButtonTalk","onOff":1,"id":<secondary id>,"talkingVolume":5,"pidName":"lvgl"}` + NUL.

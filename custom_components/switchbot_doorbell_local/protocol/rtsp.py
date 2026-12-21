@@ -103,6 +103,7 @@ class _Session:
         self.backchannel = False
         self.channels: dict[int, int] = {}  # track -> interleaved rtp channel
         self.playing = False
+        self.snapshot = False
         self.tracks = {0: _Track(PT_H264, 90000), 1: _Track(PT_PCMU, 8000)}
         self.waiting_keyframe = True
 
@@ -124,12 +125,14 @@ class RtspServer:
         *,
         on_backchannel: Callable[[bytes], None] | None = None,
         on_backchannel_closed: Callable[[], None] | None = None,
+        on_viewers: Callable[[bool], None] | None = None,
     ) -> None:
         self.host = host
         self.port = port
         self.path = path.strip("/")
         self.on_backchannel = on_backchannel
         self.on_backchannel_closed = on_backchannel_closed
+        self.on_viewers = on_viewers
         self.sps: bytes | None = None
         self.pps: bytes | None = None
         self.sessions: set[_Session] = set()
@@ -153,6 +156,21 @@ class RtspServer:
     @property
     def has_clients(self) -> bool:
         return any(s.playing for s in self.sessions)
+
+    @property
+    def viewers(self) -> int:
+        return sum(s.playing and not s.snapshot and 0 in s.channels for s in self.sessions)
+
+    def _set_playing(self, session: _Session, playing: bool) -> None:
+        if session.playing == playing:
+            return
+        had_viewers = bool(self.viewers)
+        session.playing = playing
+        if not playing and 2 in session.channels and self.on_backchannel_closed:
+            if not any(s.playing and 2 in s.channels for s in self.sessions):
+                self.on_backchannel_closed()
+        if self.on_viewers and had_viewers != bool(self.viewers):
+            self.on_viewers(not had_viewers)
 
     # -- media in ----------------------------------------------------------
 
@@ -252,13 +270,12 @@ class RtspServer:
         except (asyncio.IncompleteReadError, ConnectionError, asyncio.LimitOverrunError):
             pass
         finally:
+            self._set_playing(session, False)
             self.sessions.discard(session)
-            if session.backchannel and session.playing and self.on_backchannel_closed:
-                self.on_backchannel_closed()
             writer.close()
 
     def _interleaved(self, session: _Session, ch: int, packet: bytes) -> None:
-        if not session.backchannel or session.channels.get(2) != ch or len(packet) < 12:
+        if not session.playing or not session.backchannel or session.channels.get(2) != ch or len(packet) < 12:
             return
         cc = packet[0] & 0x0F
         offset = 12 + 4 * cc
@@ -286,7 +303,8 @@ class RtspServer:
         elif not path_ok:
             self._reply(session, cseq, "404 Not Found")
         elif method == "DESCRIBE":
-            session.backchannel = BACKCHANNEL_TAG in headers.get("require", "")
+            session.snapshot = uri.rstrip("/").endswith(f"/{self.path}/snapshot")
+            session.backchannel = not session.snapshot and BACKCHANNEL_TAG in headers.get("require", "")
             sdp = self._sdp(session.backchannel)
             self._reply(session, cseq, extra={"Content-Type": "application/sdp", "Content-Base": uri.rstrip("/") + "/"}, body=sdp)
         elif method == "SETUP":
@@ -311,16 +329,15 @@ class RtspServer:
                 },
             )
         elif method == "PLAY":
-            session.playing = True
+            self._set_playing(session, True)
             session.waiting_keyframe = True
             self._reply(session, cseq, extra={"Session": session.id, "Range": "npt=0.000-"})
         elif method == "GET_PARAMETER":
             self._reply(session, cseq, extra={"Session": session.id})
         elif method == "TEARDOWN":
             self._reply(session, cseq, extra={"Session": session.id})
-            if session.backchannel and session.playing and self.on_backchannel_closed:
-                self.on_backchannel_closed()
-            session.playing = False
+            self._set_playing(session, False)
             session.backchannel = False
+            session.channels.clear()
         else:
             self._reply(session, cseq, "405 Method Not Allowed")

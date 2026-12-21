@@ -129,6 +129,15 @@ def module_message(msg_id: int, module: int, payload: dict, tick_us: int) -> byt
     return build(MsgType.MODULE, body, u64={32: tick_us, 40: tick_us}, byte10=2)
 
 
+def monitor_view(mac: bytes, active: bool, tick_us: int) -> bytes:
+    """Secondary display's Monitor button. This never requests the talk channel."""
+    data = {"timestamp": tick_us // 1000, "countDown": 5 if active else 0, "mac": mac.hex().upper()}
+    # The display-to-display route uses method 4 and a length-delimited topic.
+    body = struct.pack("<4I", 0, Module.LVGL, 4, 1)
+    body += b"slave/keepLive=" + json.dumps(data, separators=(",", ":")).encode()
+    return build(MsgType.MODULE, body, u64={32: tick_us, 40: tick_us}, byte10=2)
+
+
 @dataclass(slots=True)
 class ModuleMessage:
     """A parsed type-8 message: four header words plus a text payload."""

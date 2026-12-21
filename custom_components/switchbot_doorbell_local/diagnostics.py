@@ -16,10 +16,24 @@ TO_REDACT = {CONF_ENCRYPTION_KEY, CONF_KEY_ID}
 
 async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: DoorbellConfigEntry) -> dict[str, Any]:
     hub = entry.runtime_data
+    bridge = hub.bridge
+    client = bridge.client
     return {
         "entry": async_redact_data(dict(entry.data), TO_REDACT),
         "options": dict(entry.options),
         "state": asdict(hub.state),
         "secondary_id": f"0x{hub.bridge.client.id:04x}",
         "rtsp_clients": len(hub.bridge.rtsp.sessions),
+        "viewers": bridge.rtsp.viewers,
+        "monitor_active": bridge.monitoring,
+        "channels": client.channel_status(),
+        "counters": {
+            "sessions_started": client.sessions_started,
+            "monitor_requests": client.monitor_requests,
+            "video_frames": bridge.video_frames,
+            "audio_packets": bridge.audio_packets,
+            "mic_packets": bridge.mic_packets,
+            "talk_requests": client.talk_requests,
+            "talk_packets_sent": client.audio_sent,
+        },
     }

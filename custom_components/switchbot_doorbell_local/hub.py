@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 
-from homeassistant.components import bluetooth
+from homeassistant.components import bluetooth, persistent_notification
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_HOST
 from homeassistant.core import HomeAssistant, callback
@@ -13,11 +13,14 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 
 from .const import (
+    CONF_AUTO_MONITOR,
     CONF_BLE_ADDRESS,
     CONF_ENCRYPTION_KEY,
     CONF_KEY_ID,
+    CONF_MONITOR_TIMEOUT,
     CONF_REPEATER_MAC,
     CONF_TALK_VOLUME,
+    DEFAULT_MONITOR_TIMEOUT,
     DEFAULT_TALK_VOLUME,
     DOMAIN,
     EVENT_RING,
@@ -43,7 +46,8 @@ class DoorbellHub:
         self._key_lock = asyncio.Lock()
         self.last_image: bytes | None = None
         self._snapshot_task: asyncio.Task | None = None
-        self._streaming = False
+        self._warning_id = f"{DOMAIN}_battery_{entry.entry_id}"
+        self._warning_active = False
         data = entry.data
         self.ble_address: str = data[CONF_BLE_ADDRESS].upper()
         self.bridge = DoorbellBridge(
@@ -53,6 +57,9 @@ class DoorbellHub:
             rtsp_host="127.0.0.1",
             rtsp_port=0,
             talk_volume=entry.options.get(CONF_TALK_VOLUME, DEFAULT_TALK_VOLUME),
+            monitor_timeout=entry.options.get(CONF_MONITOR_TIMEOUT, DEFAULT_MONITOR_TIMEOUT),
+            auto_monitor=entry.options.get(CONF_AUTO_MONITOR, True),
+            on_monitor_warning=self._monitor_warning,
             on_state=self._on_state,
             on_ring=self._on_ring,
         )
@@ -66,7 +73,10 @@ class DoorbellHub:
         return self.bridge.stream_url
 
     async def async_start(self) -> None:
-        await self.bridge.start()
+        session = self.hass.data.get(DOMAIN, {}).pop(self.entry.data[CONF_REPEATER_MAC], None)
+        if session is not None:
+            self._key = session[0]
+        await self.bridge.start(session)
 
     async def async_stop(self) -> None:
         if self._snapshot_task:
@@ -100,16 +110,31 @@ class DoorbellHub:
             return self._key
 
     @callback
+    def _monitor_warning(self) -> None:
+        self._warning_active = True
+        message = (
+            "La diretta termina tra 15 secondi per risparmiare la batteria. "
+            "Per continuare, riattiva Monitor dopo la chiusura."
+            if self.hass.config.language == "it" else
+            "Live view ends in 15 seconds to save battery. Turn Monitor back on afterwards to continue."
+        )
+        persistent_notification.async_create(
+            self.hass, message, title=self.entry.title, notification_id=self._warning_id
+        )
+
+    @callback
     def _on_state(self, state: DoorbellState) -> None:
-        if state.streaming and not self._streaming and self._snapshot_task is None:
-            self._snapshot_task = self.hass.async_create_background_task(
-                self._grab_snapshot(), "switchbot_doorbell_local snapshot"
-            )
-        self._streaming = state.streaming
+        if self._warning_active and not self.bridge.monitoring:
+            persistent_notification.async_dismiss(self.hass, self._warning_id)
+            self._warning_active = False
         async_dispatcher_send(self.hass, signal_state(self.entry.entry_id))
 
     @callback
     def _on_ring(self) -> None:
+        if self._snapshot_task is None:
+            self._snapshot_task = self.hass.async_create_background_task(
+                self._grab_snapshot(), "switchbot_doorbell_local snapshot"
+            )
         registry = dr.async_get(self.hass)
         identifier = (DOMAIN, self.ble_address)
         if hasattr(registry, "async_get_device_by_identifier"):
@@ -125,9 +150,7 @@ class DoorbellHub:
     async def _grab_snapshot(self) -> None:
         try:
             await asyncio.sleep(SNAPSHOT_DELAY)
-            image = await self.async_snapshot()
-            if image:
-                self.last_image = image
+            await self.async_snapshot()
         finally:
             self._snapshot_task = None
 
@@ -140,7 +163,7 @@ class DoorbellHub:
 
         ffmpeg = ImageFrame(get_ffmpeg_manager(self.hass).binary)
         image = await ffmpeg.get_image(
-            f"-rtsp_transport tcp -i {self.stream_url}", output_format=IMAGE_JPEG, timeout=8
+            f"-rtsp_transport tcp -i {self.stream_url}/snapshot", output_format=IMAGE_JPEG, timeout=8
         )
         if image:
             self.last_image = image

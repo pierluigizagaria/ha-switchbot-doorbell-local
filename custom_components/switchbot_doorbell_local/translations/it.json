@@ -9,8 +9,8 @@
         }
       },
       "key_source": {
-        "title": "Monitor {suffix}",
-        "description": "Con OAuth accedi sul sito SwitchBot senza inserire la password in Home Assistant. Dopo la configurazione il monitor funziona in locale.",
+        "title": "Accesso al monitor",
+        "description": "**Monitor {suffix}**\n\nCon OAuth accedi sul sito SwitchBot senza inserire la password in Home Assistant. Dopo la configurazione il monitor funziona in locale.",
         "menu_options": {
           "oauth_login": "Accedi con SwitchBot (OAuth, consigliato)",
           "account": "Usa email e password",
@@ -81,8 +81,11 @@
     "step": {
       "init": {
         "data": {
-          "talk_volume": "Volume della voce al campanello (1-10)"
-        }
+          "talk_volume": "Volume della voce al campanello (1-10)",
+          "auto_monitor": "Attiva Monitor quando si apre la diretta",
+          "monitor_timeout": "Durata massima di Monitor"
+        },
+        "description": "La visione non occupa la conversazione. Le schede video sempre attive possono consumare batteria. Spegni l'avvio automatico per usare solo il comando Monitor."
       }
     }
   },
@@ -128,6 +131,11 @@
       },
       "lock_state": {
         "name": "Stato serratura"
+      }
+    },
+    "switch": {
+      "monitor": {
+        "name": "Monitor"
       }
     }
   },

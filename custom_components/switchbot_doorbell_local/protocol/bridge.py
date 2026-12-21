@@ -24,6 +24,9 @@ VOICE_PEAK = 400  # below this a backchannel frame counts as silence
 TALK_IDLE_RELEASE = 20.0  # seconds of silence before releasing the talk button
 BACKCHANNEL_GONE = 3.0  # seconds without backchannel packets
 STREAM_GONE = 6.0  # seconds without video
+MONITOR_REFRESH = 5.0
+MONITOR_RETRY_DELAY = 15.0  # a reconnecting background client must not reset the battery limit
+MONITOR_WARNING = 15.0
 
 
 class DoorbellBridge:
@@ -39,12 +42,27 @@ class DoorbellBridge:
         rtsp_port: int = 0,
         rtsp_path: str | None = None,
         talk_volume: int = 5,
+        monitor_timeout: int = 120,
+        auto_monitor: bool = True,
+        on_monitor_warning: Callable[[], None] | None = None,
         on_state: Callable[[DoorbellState], None] | None = None,
         on_ring: Callable[[], None] | None = None,
     ) -> None:
         self._on_state = on_state
         self._on_ring = on_ring
         self.talk_volume = talk_volume
+        self.monitor_timeout = monitor_timeout
+        self.auto_monitor = auto_monitor
+        self._on_monitor_warning = on_monitor_warning
+        self._monitor_deadline: float | None = None
+        self._next_refresh = 0.0
+        self._auto_after = 0.0
+        self._warned = False
+        self._blocked = False
+        self._connected = False
+        self.video_frames = 0
+        self.audio_packets = 0
+        self.mic_packets = 0
         self.client = RepeaterClient(
             host,
             mac,
@@ -60,12 +78,13 @@ class DoorbellBridge:
             rtsp_path or secrets.token_urlsafe(12),
             on_backchannel=self._backchannel,
             on_backchannel_closed=self._backchannel_closed,
+            on_viewers=self._viewers_changed,
         )
         self._talk_buf = b""
         self._talk_last_sample = 0
         self._last_backchannel = 0.0
         self._last_voice = 0.0
-        self._last_video = 0.0
+        self._video_deadline: float | None = None
         self._watch: asyncio.Task | None = None
 
     @property
@@ -76,23 +95,38 @@ class DoorbellBridge:
     def stream_url(self) -> str:
         return self.rtsp.url
 
-    async def start(self) -> None:
+    async def start(self, initial_session: tuple[str, bytes] | None = None) -> None:
         await self.rtsp.start()
-        self.client.start()
+        self.client.start(initial_session)
         self._watch = asyncio.get_running_loop().create_task(self._watchdog())
 
     async def stop(self) -> None:
         if self._watch:
             self._watch.cancel()
             await asyncio.gather(self._watch, return_exceptions=True)
-        if self.client.talking:
-            self.client.set_talk(False, self.talk_volume)
+        self._end_monitor("shutdown")
         await self.client.stop()
         await self.rtsp.stop()
 
     # -- doorbell -> clients -------------------------------------------------
 
     def _state(self, state: DoorbellState) -> None:
+        was_connected, self._connected = self._connected, state.connected
+        if not state.connected:
+            self._talk_buf = b""
+            self._talk_last_sample = 0
+        elif not was_connected:
+            if self.monitoring:
+                # Resume on the original deadline, even after repeated reconnects.
+                self._next_refresh = 0.0
+            elif self.rtsp.viewers:
+                self._viewers_changed(True)
+        # pushplay can precede the first frame. Give each new call its own timeout,
+        # without extending it on unrelated status updates.
+        if not state.streaming:
+            self._video_deadline = None
+        elif self._video_deadline is None:
+            self._video_deadline = time.monotonic() + STREAM_GONE
         if self._on_state:
             self._on_state(state)
 
@@ -101,16 +135,64 @@ class DoorbellBridge:
             self._on_ring()
 
     def _video(self, msg: AppMessage) -> None:
-        self._last_video = time.monotonic()
+        self.video_frames += 1
+        self._video_deadline = time.monotonic() + STREAM_GONE
         self.rtsp.push_video(msg.body)
 
     def _audio(self, pcm16k: bytes) -> None:
+        self.audio_packets += 1
         if self.rtsp.sessions:
             self.rtsp.push_audio_ulaw(g711.pcm16_to_ulaw(g711.downsample_16k_to_8k(pcm16k)))
 
     # -- clients -> doorbell -------------------------------------------------
 
+    @property
+    def monitoring(self) -> bool:
+        return self._monitor_deadline is not None
+
+    def _viewers_changed(self, active: bool) -> None:
+        if not active:
+            self._end_monitor("last viewer left")
+            if time.monotonic() >= self._auto_after:
+                self._blocked = False
+        elif time.monotonic() >= self._auto_after:
+            self._blocked = False
+            if self.auto_monitor:
+                self._start_monitor()
+
+    def set_monitor(self, active: bool) -> None:
+        """Manual switch. A deliberate start may override the automatic cooldown."""
+        self._blocked = not active and bool(self.rtsp.viewers)
+        if active:
+            self._auto_after = 0.0
+            self._start_monitor()
+        else:
+            self._end_monitor("manual stop")
+
+    def _start_monitor(self) -> None:
+        if self.monitoring or not self.client.connected:
+            return
+        now = time.monotonic()
+        self._monitor_deadline = now + self.monitor_timeout
+        self._next_refresh = now + MONITOR_REFRESH
+        self._warned = False
+        self.client.set_monitor(True)
+        if self._on_state:
+            self._on_state(self.state)
+
+    def _end_monitor(self, reason: str) -> None:
+        self._release_talk(reason)
+        if not self.monitoring:
+            return
+        self._monitor_deadline = None
+        self.client.set_monitor(False)
+        if self._on_state:
+            self._on_state(self.state)
+
     def _backchannel(self, ulaw: bytes) -> None:
+        self.mic_packets += 1
+        if self._blocked or not self.client.connected:
+            return
         now = time.monotonic()
         self._last_backchannel = now
         pcm8k = g711.ulaw_to_pcm16(ulaw)
@@ -118,6 +200,7 @@ class DoorbellBridge:
         if g711.peak(pcm8k) >= VOICE_PEAK:
             self._last_voice = now
             if self.client.connected and self.client.may_request_talk():
+                self._start_monitor()
                 _LOGGER.debug("Voice on the backchannel: taking the conversation")
                 self.client.set_talk(True, self.talk_volume)
         self._talk_buf += pcm16k
@@ -131,18 +214,36 @@ class DoorbellBridge:
 
     def _release_talk(self, why: str) -> None:
         self._talk_buf = b""
-        if self.client.talking:
+        self._talk_last_sample = 0
+        if self.client.talk_requested:
             _LOGGER.debug("Releasing the conversation (%s)", why)
             self.client.set_talk(False, self.talk_volume)
 
+    def _tick(self, now: float) -> None:
+        if self.client.talk_requested:
+            if now - self._last_backchannel > BACKCHANNEL_GONE:
+                self._release_talk("no backchannel audio")
+            elif now - self._last_voice > TALK_IDLE_RELEASE:
+                self._release_talk("silence")
+        if self._video_deadline is not None and now >= self._video_deadline:
+            self.client.stream_ended()
+        if self._monitor_deadline is None:
+            return
+        remaining = self._monitor_deadline - now
+        if remaining <= 0:
+            self._blocked = True
+            self._auto_after = now + MONITOR_RETRY_DELAY
+            self._end_monitor("battery limit")
+            return
+        if remaining <= MONITOR_WARNING and not self._warned:
+            self._warned = True
+            if self._on_monitor_warning:
+                self._on_monitor_warning()
+        if self.client.connected and now >= self._next_refresh:
+            self.client.set_monitor(True)
+            self._next_refresh = now + MONITOR_REFRESH
+
     async def _watchdog(self) -> None:
         while True:
-            await asyncio.sleep(1)
-            now = time.monotonic()
-            if self.client.talking:
-                if now - self._last_backchannel > BACKCHANNEL_GONE:
-                    self._release_talk("no backchannel audio")
-                elif now - self._last_voice > TALK_IDLE_RELEASE:
-                    self._release_talk("silence")
-            if self.state.streaming and now - self._last_video > STREAM_GONE:
-                self.client.stream_ended()
+            await asyncio.sleep(0.5)
+            self._tick(time.monotonic())

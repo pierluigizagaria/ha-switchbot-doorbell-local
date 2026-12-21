@@ -9,8 +9,8 @@
         }
       },
       "key_source": {
-        "title": "Monitor {suffix}",
-        "description": "With OAuth you sign in on SwitchBot's website without entering your password in Home Assistant. After setup the monitor works locally.",
+        "title": "Monitor access",
+        "description": "**Monitor {suffix}**\n\nWith OAuth you sign in on SwitchBot's website without entering your password in Home Assistant. After setup the monitor works locally.",
         "menu_options": {
           "oauth_login": "Sign in with SwitchBot (OAuth, recommended)",
           "account": "Use email and password",
@@ -81,8 +81,11 @@
     "step": {
       "init": {
         "data": {
-          "talk_volume": "Talk volume at the doorbell (1-10)"
-        }
+          "talk_volume": "Talk volume at the doorbell (1-10)",
+          "auto_monitor": "Start Monitor when opening live video",
+          "monitor_timeout": "Maximum Monitor duration"
+        },
+        "description": "Viewing leaves the talk channel free. Always-live dashboards can use battery. Disable automatic wake to use the Monitor switch for viewing."
       }
     }
   },
@@ -128,6 +131,11 @@
       },
       "lock_state": {
         "name": "Lock state"
+      }
+    },
+    "switch": {
+      "monitor": {
+        "name": "Monitor"
       }
     }
   },

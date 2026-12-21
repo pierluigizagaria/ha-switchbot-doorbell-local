@@ -34,7 +34,7 @@ doorbell ──Wi‑Fi──> indoor monitor (master) ──KCP/UDP 43210──>
 
 1. Over Bluetooth, using the monitor's encrypted SwitchBot BLE channel, the integration asks
    the monitor for a *secondary-monitor key* (needed again only after the monitor reboots).
-2. It performs the secondary handshake (TCP 1600, AES-128-CBC) and keeps three KCP channels open.
+2. It performs the secondary handshake (TCP 1600, AES-128-CBC) and keeps the SD and DATA KCP channels open.
 3. It republishes the media as a local RTSP stream with an ONVIF audio backchannel that
    Home Assistant's built-in go2rtc turns into WebRTC, including talk-back.
 
@@ -88,11 +88,30 @@ For the first test, check **Connected to monitor**, press the doorbell, and veri
 the **Doorbell** event and camera on the device page. Open the live view during
 the call, listen, and test the microphone while the indoor monitor is idle.
 
+## Live view and calls
+
+Open the camera or turn on **Monitor** to request video without ringing the
+doorbell. The Monitor switch shows the viewing request. The **Live stream**
+sensor reports the stream separately. A camera preview image alone does not wake
+the outdoor unit. A live dashboard card, stream preload or Doorbell Companion
+connecting before pickup can count as a viewer. Disable automatic wake in
+the integration options if you only want manual viewing.
+
+Viewing leaves the talk channel free. Use the microphone in Home Assistant or
+Doorbell Companion and speak to request it. Muting releases speech after a short
+idle period while viewing continues. Closing the last video client or turning off
+Monitor releases HA's request. The device may keep sending video briefly.
+
+Monitor has a two-minute limit by default, configurable from 30 to 300 seconds.
+Home Assistant shows a notification 15 seconds before the limit. To continue,
+turn Monitor on again. Avoid always-live cards on battery-powered installations.
+
 ## Entities
 
 | Entity | Notes |
 |---|---|
-| `camera.*` | live only while the doorbell is awake (ring); snapshot cached at each ring |
+| `camera.*` | live view and cached ring snapshot |
+| `switch.*` | Monitor, a time-limited viewing request |
 | `event.*` | `ring` |
 | `binary_sensor.*` | connected, live stream, call answered, talking from Home Assistant, motion, person |
 | `sensor.*` | battery, Wi‑Fi signal, lock state (last two disabled by default) |
@@ -104,10 +123,9 @@ once registered, the Home Assistant device ID.
 
 - Only one monitor can hold the conversation: if you answer on the physical monitor,
   Home Assistant cannot talk until it is released (and vice versa).
-- Video is available while the doorbell is streaming (after a ring); waking it up on demand
-  is not implemented yet.
-- When Home Assistant is not connected, the monitor may show a "secondary monitor" connection
-  error during calls.
+- The indoor display can warn about a disconnected secondary even when HA receives
+  video. Check both channels in diagnostics. Each kit should have just one HA
+  configuration. Avoid running a separate PC bridge at the same time.
 
 ## Development
 

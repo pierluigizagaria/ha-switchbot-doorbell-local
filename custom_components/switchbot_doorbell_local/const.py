@@ -9,8 +9,11 @@ CONF_KEY_ID = "key_id"
 CONF_ENCRYPTION_KEY = "encryption_key"
 CONF_REPEATER_MAC = "repeater_mac"
 CONF_TALK_VOLUME = "talk_volume"
+CONF_MONITOR_TIMEOUT = "monitor_timeout"
+CONF_AUTO_MONITOR = "auto_monitor"
 
 DEFAULT_TALK_VOLUME = 5
+DEFAULT_MONITOR_TIMEOUT = 120
 
 EVENT_RING = f"{DOMAIN}_ring"
 

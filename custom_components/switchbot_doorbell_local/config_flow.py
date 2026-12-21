@@ -24,6 +24,7 @@ from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.config_entry_oauth2_flow import AbstractOAuth2FlowHandler
 from homeassistant.helpers.selector import (
+    BooleanSelector,
     NumberSelector,
     NumberSelectorConfig,
     SelectSelector,
@@ -35,11 +36,14 @@ from homeassistant.helpers.selector import (
 )
 
 from .const import (
+    CONF_AUTO_MONITOR,
     CONF_BLE_ADDRESS,
     CONF_ENCRYPTION_KEY,
     CONF_KEY_ID,
+    CONF_MONITOR_TIMEOUT,
     CONF_REPEATER_MAC,
     CONF_TALK_VOLUME,
+    DEFAULT_MONITOR_TIMEOUT,
     DEFAULT_TALK_VOLUME,
     DOMAIN,
 )
@@ -292,7 +296,7 @@ class DoorbellConfigFlow(AbstractOAuth2FlowHandler, domain=DOMAIN):
             host = self._data[CONF_HOST] or _monitor_ip(info.master_ip)
             if not host:
                 return fail("no_monitor_ip")
-            await handshake(host, info.key, bytes.fromhex(repeater_mac.replace(":", "")))
+            iv = await handshake(host, info.key, bytes.fromhex(repeater_mac.replace(":", "")))
         except BleKeyError:
             return fail("ble_refused")
         except (HandshakeError, OSError):
@@ -300,6 +304,11 @@ class DoorbellConfigFlow(AbstractOAuth2FlowHandler, domain=DOMAIN):
         except Exception as err:  # noqa: BLE001
             _LOGGER.error("Monitor validation failed (%s)", type(err).__name__)
             return fail("unknown")
+        # Hand off the already validated session once, without putting it in entry.data.
+        # A cancelled/failed setup must not leave the session material behind.
+        pending = self.hass.data.setdefault(DOMAIN, {})
+        pending[repeater_mac] = (info.key, iv)
+        self.hass.loop.call_later(10, pending.pop, repeater_mac, None)
         return self.async_create_entry(
             title=f"SwitchBot Video Doorbell ({address[-5:]})",
             data={
@@ -327,7 +336,11 @@ class DoorbellConfigFlow(AbstractOAuth2FlowHandler, domain=DOMAIN):
 class DoorbellOptionsFlow(OptionsFlow):
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         if user_input is not None:
-            return self.async_create_entry(data={CONF_TALK_VOLUME: int(user_input[CONF_TALK_VOLUME])})
+            return self.async_create_entry(data={
+                CONF_TALK_VOLUME: int(user_input[CONF_TALK_VOLUME]),
+                CONF_AUTO_MONITOR: user_input[CONF_AUTO_MONITOR],
+                CONF_MONITOR_TIMEOUT: int(user_input[CONF_MONITOR_TIMEOUT]),
+            })
         return self.async_show_form(
             step_id="init",
             data_schema=vol.Schema(
@@ -335,7 +348,14 @@ class DoorbellOptionsFlow(OptionsFlow):
                     vol.Required(
                         CONF_TALK_VOLUME,
                         default=self.config_entry.options.get(CONF_TALK_VOLUME, DEFAULT_TALK_VOLUME),
-                    ): NumberSelector(NumberSelectorConfig(min=1, max=10, step=1))
+                    ): NumberSelector(NumberSelectorConfig(min=1, max=10, step=1)),
+                    vol.Required(
+                        CONF_AUTO_MONITOR, default=self.config_entry.options.get(CONF_AUTO_MONITOR, True)
+                    ): BooleanSelector(),
+                    vol.Required(
+                        CONF_MONITOR_TIMEOUT,
+                        default=self.config_entry.options.get(CONF_MONITOR_TIMEOUT, DEFAULT_MONITOR_TIMEOUT),
+                    ): NumberSelector(NumberSelectorConfig(min=30, max=300, step=30, unit_of_measurement="s")),
                 }
             ),
         )

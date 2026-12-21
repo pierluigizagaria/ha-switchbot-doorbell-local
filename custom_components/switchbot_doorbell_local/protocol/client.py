@@ -1,11 +1,10 @@
 """Act as a secondary monitor ("repeater") of the SwitchBot Video Doorbell master.
 
-After the TCP handshake the secondary opens three KCP conversations on UDP
+After the TCP handshake the secondary opens two KCP conversations on UDP
 43210 of the master::
 
     conv = counter << 24 | channel << 16 | (MAC[4] << 8 | MAC[5])
 
-    channel 0  HD    (unused so far)
     channel 1  SD    video + doorbell audio in, talk audio out
     channel 2  DATA  status topics in (main/..., media/stream), module messages out
 
@@ -29,7 +28,6 @@ from .kcp import KcpSession
 _LOGGER = logging.getLogger(__name__)
 
 KCP_PORT = 43210
-CHANNEL_HD = 0
 CHANNEL_SD = 1
 CHANNEL_DATA = 2
 RX_TIMEOUT = 12.0
@@ -115,12 +113,17 @@ class RepeaterClient:
         self._talk_requested_at = 0.0
         self._media_key: tuple[bytes, bytes] | None = None
         self._last_ring = 0.0
+        self._counter = random.randrange(255)
+        self.sessions_started = 0
+        self.monitor_requests = 0
+        self.talk_requests = 0
+        self.audio_sent = 0
 
     # -- lifecycle ---------------------------------------------------------
 
-    def start(self) -> None:
+    def start(self, initial_session: tuple[str, bytes] | None = None) -> None:
         self._stop.clear()
-        self._task = asyncio.get_running_loop().create_task(self._run())
+        self._task = asyncio.get_running_loop().create_task(self._run(initial_session))
 
     async def stop(self) -> None:
         self._stop.set()
@@ -132,13 +135,17 @@ class RepeaterClient:
                 pass
         self._close_channels()
 
-    async def _run(self) -> None:
+    async def _run(self, initial_session: tuple[str, bytes] | None = None) -> None:
         backoff = 2.0
         force_new_key = False
         while not self._stop.is_set():
             try:
-                key = await self._key_provider(force_new_key)
-                iv = await handshake(self.host, key, self.mac)
+                if initial_session is None:
+                    key = await self._key_provider(force_new_key)
+                    iv = await handshake(self.host, key, self.mac)
+                else:
+                    key, iv = initial_session
+                    initial_session = None
                 self._media_key = (key.encode("latin-1"), iv)
                 force_new_key = False
                 backoff = 2.0
@@ -152,8 +159,8 @@ class RepeaterClient:
                 raise
             except Exception:  # noqa: BLE001
                 _LOGGER.exception("Unexpected error in the secondary-monitor session")
-            self._set_connected(False)
             self._close_channels()
+            self._set_connected(False)
             try:
                 await asyncio.wait_for(self._stop.wait(), backoff)
             except asyncio.TimeoutError:
@@ -162,16 +169,17 @@ class RepeaterClient:
 
     async def _session(self) -> None:
         loop = asyncio.get_running_loop()
-        counters = random.sample(range(1, 256), 3)
-        for channel, counter in zip((CHANNEL_HD, CHANNEL_SD, CHANNEL_DATA), counters):
+        # Native secondary displays use SD and DATA with successive nonzero counters.
+        for channel in (CHANNEL_SD, CHANNEL_DATA):
             _, proto = await loop.create_datagram_endpoint(
                 lambda ch=channel: _UdpChannel(self, ch), remote_addr=(self.host, KCP_PORT)
             )
-            conv = (counter << 24) | (channel << 16) | self.id
+            self._counter = self._counter % 255 + 1
+            conv = (self._counter << 24) | (channel << 16) | self.id
             proto.kcp = KcpSession(conv, proto.send)
             self._channels[channel] = proto
-        _LOGGER.info("Connected to the master monitor as secondary 0x%04x", self.id)
-        self._set_connected(True)
+        self.sessions_started += 1
+        opened = time.monotonic()
         beat = 0
         next_beat = 0.0
         while not self._stop.is_set():
@@ -183,21 +191,46 @@ class RepeaterClient:
                     proto.kcp.send(appmsg.heartbeat(beat))
             for proto in self._channels.values():
                 proto.kcp.update(now)
-            data = self._channels[CHANNEL_DATA].kcp
-            if now - data.last_rx > RX_TIMEOUT or data.dead:
-                _LOGGER.info("Master stopped answering; reconnecting")
-                return
+                if now - proto.kcp.last_rx > RX_TIMEOUT or proto.kcp.dead:
+                    _LOGGER.info("Monitor channel %s stopped answering; reconnecting", proto.channel)
+                    return
+            if not self.state.connected and all(p.kcp.last_rx > opened for p in self._channels.values()):
+                _LOGGER.info("Monitor confirmed the media and data channels")
+                self._set_connected(True)
             await asyncio.sleep(0.02)
 
     def _close_channels(self) -> None:
         for proto in self._channels.values():
+            proto.kcp = None
             if proto.transport:
                 proto.transport.close()
         self._channels.clear()
+        self._media_key = None
         self._talking = False
+        self._talk_requested_at = 0.0
+
+    def channel_status(self) -> dict:
+        """Only transport counters, never media payloads or addresses."""
+        now = time.monotonic()
+        return {
+            "sd" if ch == CHANNEL_SD else "data": {
+                "last_rx_seconds": round(now - proto.kcp.last_rx, 2),
+                "unacknowledged": proto.kcp.unacked,
+            }
+            for ch, proto in self._channels.items() if proto.kcp is not None
+        }
+
+    def set_monitor(self, active: bool) -> None:
+        """Request or release video independently of the microphone."""
+        if self.connected and (data := self._channels.get(CHANNEL_DATA)):
+            data.kcp.send(appmsg.monitor_view(self.mac, active, time.monotonic_ns() // 1000))
+            if active:
+                self.monitor_requests += 1
 
     def _set_connected(self, value: bool) -> None:
-        if self.state.connected != value:
+        if self.state.connected != value or (
+            not value and (self.state.streaming or self.state.talk_owner or self.state.ringing)
+        ):
             self.state.connected = value
             if not value:
                 self.state.streaming = False
@@ -221,6 +254,10 @@ class RepeaterClient:
     def talking(self) -> bool:
         return self.state.talk_owner == self.id
 
+    @property
+    def talk_requested(self) -> bool:
+        return self._talking
+
     def may_request_talk(self) -> bool:
         """Avoid flooding the master while it answers (or refuses)."""
         return self.state.talk_owner == 0 and time.monotonic() - self._talk_requested_at > 2.0
@@ -232,6 +269,7 @@ class RepeaterClient:
             return
         self._talking = on
         if on:
+            self.talk_requests += 1
             self._talk_requested_at = time.monotonic()
         payload = {
             "timestamp": int(time.time()),
@@ -248,8 +286,9 @@ class RepeaterClient:
     def send_talk_audio(self, pcm16: bytes) -> None:
         """Send 640 bytes (20 ms) of 16 kHz mono PCM to the doorbell speaker."""
         sd = self._channels.get(CHANNEL_SD)
-        if sd is not None:
+        if sd is not None and self.talking and self._talking:
             sd.kcp.send(appmsg.audio_pcm16(pcm16, int(time.time() * 1e6)))
+            self.audio_sent += 1
 
     # -- incoming ----------------------------------------------------------
 
@@ -287,6 +326,8 @@ class RepeaterClient:
         changed = False
         if "talkStatus" in data:
             self.state.talk_owner = int(data["talkStatus"])
+            if not self.talking:
+                self._talking = False
             changed = True
         if m.topic == "main/displayParams":
             ring = bool(data.get("dingdong"))

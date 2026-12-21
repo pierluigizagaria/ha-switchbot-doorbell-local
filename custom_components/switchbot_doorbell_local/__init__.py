@@ -11,7 +11,7 @@ from homeassistant.core import HomeAssistant
 
 from .hub import DoorbellHub
 
-PLATFORMS = [Platform.BINARY_SENSOR, Platform.CAMERA, Platform.EVENT, Platform.SENSOR]
+PLATFORMS = [Platform.BINARY_SENSOR, Platform.CAMERA, Platform.EVENT, Platform.SENSOR, Platform.SWITCH]
 
 type DoorbellConfigEntry = ConfigEntry[DoorbellHub]
 

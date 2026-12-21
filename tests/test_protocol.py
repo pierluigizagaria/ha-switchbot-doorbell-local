@@ -8,7 +8,7 @@ import struct
 
 import pytest
 
-from protocol import appmsg, g711, handshake
+from protocol import appmsg, bridge, g711, handshake
 from protocol.appmsg import Module, MsgType
 from protocol.blekey import parse_tlv
 from protocol.client import RepeaterClient, mac_id
@@ -55,6 +55,28 @@ def test_audio_message():
 
 def test_mac_id():
     assert mac_id(bytes.fromhex("0248410000ab")) == 0x00AB
+
+
+def test_stream_start_waits_for_first_frame_after_idle(monkeypatch):
+    from types import SimpleNamespace
+
+    now = 100.0
+    monkeypatch.setattr(bridge, "time", SimpleNamespace(monotonic=lambda: now))
+    hub = bridge.DoorbellBridge("localhost", bytes.fromhex("020000000001"), None)
+    start = appmsg.ModuleMessage(0, 1, "media/stream", {"type": "pushplay"}, "")
+    hub.client._handle_module(start)
+    assert hub._video_deadline == now + bridge.STREAM_GONE
+    hub.client.stream_ended()
+    assert hub._video_deadline is None
+    now += 60
+    hub.client._handle_module(start)
+    deadline = now + bridge.STREAM_GONE
+    assert hub._video_deadline == deadline
+    now += 0.5
+    hub.client._handle_module(start)
+    assert hub._video_deadline == deadline
+    hub._video(SimpleNamespace(body=b"\x65\x00"))
+    assert hub._video_deadline == now + bridge.STREAM_GONE
 
 
 def test_disconnect_clears_transient_call_state():
