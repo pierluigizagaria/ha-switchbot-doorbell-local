@@ -68,27 +68,33 @@ On firmware 2.02.033 the secondary's display sends a type-8 message on DATA
 with header `<4I 0, 2, 4, 1>` followed by `slave/keepLive=` and a JSON object.
 The fields are `timestamp` (monotonic milliseconds), `countDown` (5 while
 viewing, 0 to release), and `mac` (the secondary's own twelve uppercase hex
-digits). Renew every five seconds only while live viewing is requested. The
+digits). Renew every four seconds to allow for scheduling delays. The
 indoor monitor separately tracks the viewer's expiry and the conversation owner.
 
 ### Viewing during a call
 
 The bridge distinguishes a request for video from the arrival of frames.
-After a different monitor releases speech (`talkStatus` changes from its ID
-to zero), an existing view requests the next `slave/keepLive` on the next
+After ringing ends without speech or another monitor releases speech
+(`talkStatus` changes from its ID to zero), an existing view requests
+`slave/keepLive` on the next
 watchdog tick. This uses the same message as normal viewing and preserves the
 original deadline. It does not press the talk button. Continuity across a
 physical hang-up still needs verification on hardware.
 
-The decision to request video happens before the SwitchBot protocol layer.
+Each WebRTC view keeps its request until it closes or the battery limit is
+reached. HA HLS counts when HA has issued a playback endpoint and its output
+is active. The standalone RTSP server counts playing video clients, excluding
+snapshots. In HA a persistent go2rtc source may outlive its clients.
+Check `automatic_views`, `hls_view` and `monitor_requests` in diagnostics.
+
 HA assigns a WebRTC session ID without the Companion ring ID. For cameras
 without a data channel, the [HA frontend](https://github.com/home-assistant/frontend/blob/20261125.7/src/components/ha-web-rtc-player.ts#L429-L437)
 adds audio then video. Companion's [Android](https://github.com/Niek/doorbell-companion/blob/v1.0.22/app/android/app/src/main/kotlin/nl/niek/doorbellcompanion/HomeAssistantRemote.kt#L738-L748)
 and [iOS](https://github.com/Niek/doorbell-companion/blob/v1.0.22/app/ios/Runner/CameraCall.swift#L175-L187)
-players add video then audio. Track order is a compatibility heuristic only.
-It cannot tell a dashboard from a manual click, or a Companion prewarm from
-the same app's live view. The integration uses Companion's answer/end events
-for calls and retains the preview fallback for unknown offers during a ring.
+players add video then audio. Track order is only a hint for handling the
+shared microphone channel. A preview-only session cannot request speech
+before an answer. Neither the offer order nor the Companion answer timeout
+controls the lifetime of a video request.
 
 To check a physical hang-up, compare `automatic_views`, `monitor_active`,
 `hangup_refreshes_scheduled`, `monitor_requests` and `video_frames` before

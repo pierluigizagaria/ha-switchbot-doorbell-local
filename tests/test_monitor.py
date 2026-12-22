@@ -72,7 +72,8 @@ def test_muting_releases_talk_without_closing_monitor(kit):
     assert hub.client.audio_sent == 1
     hub._tick(clock.now + 4)
     assert not hub.client.talk_requested and hub.monitoring
-    assert sent(hub)[-1].data["onOff"] == 0
+    assert [m.data["onOff"] for m in sent(hub) if "onOff" in m.data] == [1, 0]
+    assert sent(hub)[-1].data["countDown"] == 5
     hub._backchannel(b"\x91" * 160)
     assert hub.client.audio_sent == 1
 
@@ -112,17 +113,87 @@ def test_reconnection_never_extends_battery_limit(kit):
     assert not hub.monitoring and sent(hub)[-1].data["countDown"] == 0
 
 
-def test_preview_never_keeps_a_missed_ring_awake(kit):
+def test_preview_only_keeps_video_until_last_phone_closes(kit):
     hub, clock = kit
     hub.companion_incoming("a")
+    assert not sent(hub)
+    hub.open_view("first")
+    hub.open_view("second")
+    assert hub.views.viewers == {"first", "second"} and hub.views.preview_only
+    for _ in range(5):
+        clock.now += 5
+        hub._backchannel(b"\x91" * 160)
+        hub._tick(clock.now)
+    assert hub.monitoring and not hub.client.talk_requested and hub.views.call is None
+    assert [m.data["countDown"] for m in sent(hub)] == [5] * 6
+    hub.close_view("first")
+    assert hub.monitoring
+    hub.close_view("second")
+    assert not hub.monitoring and sent(hub)[-1].data["countDown"] == 0
+
+
+def test_answer_window_expires_without_cutting_live_video(kit):
+    hub, clock = kit
+    hub.monitor_timeout = 120
+    hub.companion_incoming("a")
     hub.open_view("prewarm")
-    clock.now += 70
+    clock.now += 40
+    hub.companion_incoming("a")
+    hub._tick(clock.now)
+    assert hub.monitoring
+    clock.now += 25
     hub._tick(clock.now)
     hub.companion_call("answered", "a", "late")
+    hub._backchannel(b"\x91" * 160)
+    assert hub.monitoring and not hub.client.talk_requested and hub.views.call is None
+    assert [m.data["countDown"] for m in sent(hub)] == [5, 5, 5]
     hub.close_view("prewarm")
-    assert not sent(hub)
+    assert not hub.monitoring
     hub.open_view("live")
     assert hub.monitoring
+
+
+def test_second_press_reuses_preview_and_rejects_stale_answer(kit):
+    hub, clock = kit
+    hub.companion_incoming("a")
+    hub.open_view("phone")
+    deadline = hub._monitor_deadline
+    clock.now += 12
+    hub.companion_incoming("b")
+    hub.companion_call("answered", "a", "old")
+    hub._tick(clock.now)
+    assert hub.views.viewers == {"phone"} and hub.views.call is None
+    assert hub.monitoring and hub._monitor_deadline == deadline
+    hub.companion_call("answered", "b", "new")
+    assert hub.views.call == ("b", "new") and not hub.views.preview_only
+
+
+def test_answer_transfers_preview_without_restart_or_extended_deadline(kit):
+    hub, clock = kit
+    hub.companion_incoming("a")
+    hub.open_view("phone")
+    deadline = hub._monitor_deadline
+    clock.now += 10
+    hub.companion_call("answered", "a", "call")
+    assert not hub.views.preview_only and hub.views.call == ("a", "call")
+    assert hub._monitor_deadline == deadline and len(sent(hub)) == 1
+    assert not hub.client.talk_requested
+    hub.companion_call("ended", "a", "call")
+    assert hub.monitoring
+    hub.close_view("phone")
+    assert not hub.monitoring and sent(hub)[-1].data["countDown"] == 0
+
+
+def test_preview_obeys_battery_limit_and_cooldown(kit):
+    hub, clock = kit
+    hub.companion_incoming("a")
+    hub.open_view("phone")
+    clock.now += hub.monitor_timeout
+    hub._tick(clock.now)
+    assert not hub.views.viewers and not hub.monitoring
+    hub.companion_incoming("b")
+    hub.open_view("retry")
+    assert not hub.monitoring and [m.data["countDown"] for m in sent(hub)] == [5, 0]
 
 
 @pytest.mark.parametrize(
@@ -152,7 +223,7 @@ def test_ha_view_during_ring_survives_physical_hangup(kit):
     hub.open_view("preview")
     clock.now += 2
     hub.open_view("ha", ha_view=True)
-    assert hub.views.viewers == {"ha"}
+    assert hub.views.viewers == {"ha", "preview"}
     deadline = hub._monitor_deadline
     physical_talk(hub, 123)
     clock.now += 5
@@ -168,15 +239,71 @@ def test_ha_view_during_ring_survives_physical_hangup(kit):
     hub._tick(clock.now + 1)
     assert len(sent(hub)) == 3
     hub.close_view("ha")
-    assert not hub.monitoring and hub.views.sessions == {"preview"}
+    assert hub.monitoring and hub.views.sessions == {"preview"}
+    hub.close_view("preview")
     assert sent(hub)[-1].data["countDown"] == 0
 
 
-def test_physical_hangup_never_wakes_preview_or_disabled_view(kit):
+@pytest.mark.parametrize("kind", ["ha", "video_first", "hls", "rtsp"])
+@pytest.mark.parametrize("answered", [True, False])
+def test_video_survives_monitor_call_with_or_without_answer(kit, kind, answered):
     hub, clock = kit
+    hub.state.ringing = True
+    hub._state(hub.state)
+    if kind == "hls":
+        hub.hls_active = lambda: True
+        hub._tick(clock.now)
+    elif kind == "rtsp":
+        hub._viewers_changed(True)
+    else:
+        hub.companion_incoming("ring")
+        hub.open_view("stream", ha_view=kind == "ha")
+    assert hub.monitoring
+    deadline = hub._monitor_deadline
+    if answered:
+        physical_talk(hub, 123)
+    hub.state.ringing = False
+    hub._state(hub.state)
+    if answered:
+        physical_talk(hub, 0)
+    hub._tick(clock.now + 0.5)
+    assert hub.hangup_refreshes == 1
+    for step in range(1, 25):
+        hub._tick(clock.now + step)
+    assert hub.monitoring and hub._monitor_deadline == deadline
+    assert len(sent(hub)) >= 7 and all(m.data["countDown"] == 5 for m in sent(hub))
+    assert not hub.client.talk_requests
+    if kind == "hls":
+        hub.hls_active = lambda: False
+        hub._tick(clock.now + 25)
+    elif kind == "rtsp":
+        hub._viewers_changed(False)
+    else:
+        hub.close_view("stream")
+    assert not hub.monitoring and sent(hub)[-1].data["countDown"] == 0
+
+
+def test_hls_output_cannot_renew_past_battery_limit(kit):
+    hub, clock = kit
+    hub.hls_active = lambda: True
+    hub._tick(clock.now)
+    hub.open_view("web")
+    hub.close_view("web")
+    assert hub.monitoring
+    clock.now += hub.monitor_timeout
+    hub._tick(clock.now)
+    clock.now += 60
+    hub._tick(clock.now)
+    assert not hub.monitoring and not hub.views.hls
+    assert [m.data["countDown"] for m in sent(hub)] == [5, 0]
+
+
+def test_disabled_auto_monitor_includes_previews(kit):
+    hub, clock = kit
+    hub.auto_monitor = False
     hub.companion_incoming("ring")
     hub.open_view("preview")
-    hub.auto_monitor = False
+    hub._backchannel(b"\x91" * 160)
     hub.open_view("ha", ha_view=True)
     physical_talk(hub, 123)
     physical_talk(hub, 0)
@@ -224,8 +351,9 @@ def test_shared_call_and_independent_viewer(kit):
     hub.companion_call("ended", "a", "owner")
     assert hub.monitoring and hub.views.call is None
     hub.close_view("dashboard")
-    assert not hub.monitoring
+    assert hub.monitoring
     hub.close_view("phone2")
+    assert not hub.monitoring
     assert [m.data["countDown"] for m in sent(hub)] == [5, 0]
 
 
@@ -258,8 +386,10 @@ def test_companion_voice_released_on_hangup_without_waiting_for_socket(kit):
     hub._backchannel(b"\x91" * 160)
     assert hub.client.talk_requested
     hub.companion_call("ended", "a", "call")
-    assert not hub.monitoring and not hub.client.talk_requested
+    assert hub.monitoring and not hub.client.talk_requested
     hub._backchannel(b"\x91" * 160)
+    assert not hub.client.talk_requested
+    hub.close_view("preview")
     assert not hub.monitoring
 
 

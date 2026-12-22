@@ -90,28 +90,25 @@ the call, listen, and test the microphone while the indoor monitor is idle.
 ## Live view and calls
 
 Open the camera in Home Assistant or use **View live** in Doorbell Companion.
-Each WebRTC session can request video without taking the microphone. The last
-session to close releases the request. The outdoor unit can continue sending
-video briefly, or longer if someone is using the physical display. Snapshots,
-RTSP preload and a lingering go2rtc source alone do not request wake-up.
-Use WebRTC for on-demand video. An HLS-only client can view an already awake
-doorbell. A live dashboard can create WebRTC sessions automatically. Disable
-automatic wake in the integration options if your dashboard is always open.
+With automatic wake enabled, each WebRTC session and active HA HLS player
+keeps video running independently of the call and microphone. If you open
+the camera during a ring, you can keep watching after the indoor monitor
+stops ringing or hangs up. The original battery limit still applies.
+
+HA releases the request when the last player closes and no answered call
+needs video. HLS players rely on HA's idle timeout, so the outdoor unit can
+stay awake briefly after you close the player. Snapshots, stream preload and
+a lingering go2rtc source alone do not request wake-up. A live dashboard can
+open a player automatically. Disable automatic wake in the integration options
+if your dashboard is always open.
 
 The [Doorbell Companion automation](https://github.com/Niek/doorbell-companion/blob/main/app/assets/doorbell_automation.json)
 announces a ring and reports when a call is answered or the last participant leaves.
-The integration matches these events to the camera. For 30 seconds after the
-notification, new sessions default to previews. The integration uses WebRTC
-track order to recognize a separate HA view during a ring or Companion call.
-The current HA player requests audio before video, while Companion requests
-video first for this camera. This is a hint, so other players or future app
-versions may behave differently. A live dashboard also counts as an HA view.
-Answering in Companion keeps video awake even with the microphone muted.
-Without those events, normal WebRTC session handling applies.
-
-When someone hangs up on the physical monitor, HA renews video if a separate
-view or an answered Companion call still needs it. A preview alone cannot
-trigger this renewal. The original battery deadline still applies.
+An open preview counts as a video session. You can watch while the phone
+rings without answering or speaking. Companion can open a preview in the
+background, so even an unanswered ring may keep the doorbell awake longer.
+A notification alone does not request video. The 65-second answer window
+only matches Companion call events. It does not cut off an open stream.
 
 Speak with the microphone enabled to request the conversation. Muting releases
 speech after a short idle period while viewing continues. HA stops renewing video

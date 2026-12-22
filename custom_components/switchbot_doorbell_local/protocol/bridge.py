@@ -25,7 +25,7 @@ VOICE_PEAK = 400  # below this a backchannel frame counts as silence
 TALK_IDLE_RELEASE = 20.0  # seconds of silence before releasing the talk button
 BACKCHANNEL_GONE = 3.0  # seconds without backchannel packets
 STREAM_GONE = 6.0  # seconds without video
-MONITOR_REFRESH = 5.0
+MONITOR_REFRESH = 4.0  # renew before the monitor's five-second countdown expires
 MONITOR_RETRY_DELAY = 15.0  # a reconnecting background client must not reset the battery limit
 MONITOR_WARNING = 15.0
 
@@ -57,6 +57,8 @@ class DoorbellBridge:
         self.auto_monitor = auto_monitor
         self.views = ViewRequests()
         self._track_webrtc = track_webrtc
+        self.hls_active: Callable[[], bool] | None = None
+        self._hls_open = False
         self._on_monitor_warning = on_monitor_warning
         self._monitor_deadline: float | None = None
         self._next_refresh = 0.0
@@ -65,6 +67,7 @@ class DoorbellBridge:
         self._blocked = False
         self._connected = False
         self._other_talking = False
+        self._ringing = False
         self.hangup_refreshes = 0
         self.video_frames = 0
         self.audio_packets = 0
@@ -122,6 +125,7 @@ class DoorbellBridge:
         was_connected, self._connected = self._connected, state.connected
         was_other_talking = self._other_talking
         self._other_talking = state.connected and state.talk_owner not in (0, self.client.id)
+        was_ringing, self._ringing = self._ringing, state.ringing
         if not state.connected:
             self._talk_buf = b""
             self._talk_last_sample = 0
@@ -131,9 +135,12 @@ class DoorbellBridge:
                 self._next_refresh = 0.0
             elif self.views.active:
                 self._start_monitor()
-        elif was_other_talking and state.talk_owner == 0 and self.monitoring and self.views.active:
+        elif (
+            (was_other_talking or (was_ringing and not state.ringing))
+            and state.talk_owner == 0 and self.monitoring and self.views.active
+        ):
             # Renew on the next watchdog tick, after battery and viewer checks.
-            # The physical handset has released speech, not our independent view.
+            # The monitor may stop sending video when a call or unanswered ring ends.
             self._next_refresh = 0.0
             self.hangup_refreshes += 1
         # pushplay can precede the first frame. Give each new call its own timeout,
@@ -187,8 +194,8 @@ class DoorbellBridge:
         if session not in self.views.sessions:
             return
         self.views.closed(session, time.monotonic())
-        if not self.views.sessions:
-            self._release_talk("last viewer left")
+        if not self.views.sessions or self.views.preview_only:
+            self._release_talk("last talk-capable viewer left")
         self._stop_if_unused("view closed")
 
     def companion_incoming(self, ring: str) -> None:
@@ -200,7 +207,7 @@ class DoorbellBridge:
             self._blocked = False
             self._start_monitor()
         elif action == "ended" and self.views.ended(ring, call):
-            if not self.views.viewers:
+            if not self.views.viewers or self.views.preview_only:
                 self._release_talk("call ended")
                 self._blocked = True
             self._stop_if_unused("call ended")
@@ -231,7 +238,10 @@ class DoorbellBridge:
 
     def _backchannel(self, ulaw: bytes) -> None:
         self.mic_packets += 1
-        if self._blocked or not self.client.connected or (self._track_webrtc and not self.views.sessions):
+        if (
+            self._blocked or not self.client.connected or self.views.preview_only
+            or (self._track_webrtc and not self.views.sessions)
+        ):
             return
         now = time.monotonic()
         self._last_backchannel = now
@@ -261,6 +271,15 @@ class DoorbellBridge:
             self.client.set_talk(False, self.talk_volume)
 
     def _tick(self, now: float) -> None:
+        # Only a requested HLS output counts. A preloaded or lingering RTSP
+        # source cannot tell us whether a player is using it. Detect edges so
+        # an unchanged output cannot restart the battery timer.
+        hls_open = self.hls_active is not None and self.hls_active()
+        if hls_open != self._hls_open:
+            self._hls_open = hls_open
+            self.views.hls = hls_open and self.auto_monitor and now >= self._auto_after
+            if self.views.hls:
+                self._start_monitor()
         if self.views.expire(now):
             self._release_talk("call disconnected")
         if self.client.talk_requested:

@@ -87,8 +87,23 @@ class DoorbellCamera(DoorbellEntity, Camera):
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
+        self.hub.bridge.hls_active = self._hls_active
+        self.async_on_remove(self._unregister_hls)
         self.async_on_remove(self.hass.bus.async_listen("doorbell_companion_send_call", self._incoming))
         self.async_on_remove(self.hass.bus.async_listen("doorbell_companion_call", self._call))
+
+    @callback
+    def _hls_active(self) -> bool:
+        """HA creates a playback endpoint for a player, but not for preload."""
+        stream = self.stream
+        if not getattr(stream, "access_token", None) or not hasattr(stream, "outputs"):
+            return False
+        output = stream.outputs().get("hls")
+        return output is not None and not getattr(output, "idle", True)
+
+    @callback
+    def _unregister_hls(self) -> None:
+        self.hub.bridge.hls_active = None
 
     @callback
     def _incoming(self, event: Event) -> None:

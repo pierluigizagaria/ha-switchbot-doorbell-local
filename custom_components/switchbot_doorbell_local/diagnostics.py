@@ -27,6 +27,7 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: Doorbel
         "rtsp_video_sources": bridge.rtsp.viewers,
         "webrtc_sessions": len(bridge.views.sessions),
         "automatic_views": len(bridge.views.viewers),
+        "hls_view": bridge.views.hls,
         "companion_call": bridge.views.call is not None,
         "monitor_active": bridge.monitoring,
         "channels": client.channel_status(),

@@ -5,7 +5,6 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 ANSWER_WINDOW = 65.0  # Doorbell Companion automation's answer window
-PREVIEW_WINDOW = 30.0  # Android incoming-call UI timeout
 CALL_GRACE = 8.0  # allow WebRTC handoff between phones or a network change
 
 
@@ -32,6 +31,8 @@ class ViewRequests:
 
     sessions: set[str] = field(default_factory=set)
     viewers: set[str] = field(default_factory=set)
+    hls: bool = False
+    listen_only: set[str] = field(default_factory=set)
     pending_ring: str | None = None
     ring_time: float = 0.0
     call: tuple[str, str] | None = None
@@ -39,10 +40,17 @@ class ViewRequests:
 
     @property
     def active(self) -> bool:
-        return bool(self.viewers) or self.call is not None
+        return bool(self.viewers) or self.hls or self.call is not None
+
+    @property
+    def preview_only(self) -> bool:
+        """A prewarmed WebRTC session is never an answer, even after expiry."""
+        return self.call is None and bool(self.sessions) and self.sessions <= self.listen_only
 
     def incoming(self, ring: str, now: float) -> None:
         if self.pending_ring != ring and self.call is None:
+            # A second press may reuse the open preview. The bridge keeps
+            # the original battery deadline even when the ring ID changes.
             self.pending_ring = ring
             self.ring_time = now
 
@@ -51,21 +59,25 @@ class ViewRequests:
             return
         self.sessions.add(session)
         self.disconnected_at = None
-        preview = self.pending_ring is not None and now - self.ring_time < PREVIEW_WINDOW
-        # A prewarmed connection stays a preview even after the ring times out.
-        if auto_monitor and (ha_view or (not preview and self.call is None)):
+        # Every video session owns its own request. Track order is only a
+        # hint for handling microphone packets on the shared backchannel.
+        if auto_monitor:
             self.viewers.add(session)
+        ringing = self.pending_ring is not None and now - self.ring_time < ANSWER_WINDOW
+        if not ha_view and (ringing or self.call is not None):
+            self.listen_only.add(session)
 
     def closed(self, session: str, now: float) -> None:
         if session not in self.sessions:
             return
         self.sessions.remove(session)
         self.viewers.discard(session)
+        self.listen_only.discard(session)
         if self.call is not None and not self.sessions:
             self.disconnected_at = now
 
     def answered(self, ring: str, call: str, now: float) -> bool:
-        if self.pending_ring != ring or now - self.ring_time > ANSWER_WINDOW or self.call:
+        if self.pending_ring != ring or now - self.ring_time >= ANSWER_WINDOW or self.call:
             return False
         self.pending_ring = None
         self.call = (ring, call)
@@ -80,7 +92,7 @@ class ViewRequests:
         return True
 
     def expire(self, now: float) -> bool:
-        if self.pending_ring and now - self.ring_time > ANSWER_WINDOW:
+        if self.pending_ring and now - self.ring_time >= ANSWER_WINDOW:
             self.pending_ring = None
         if self.disconnected_at is None or now - self.disconnected_at < CALL_GRACE:
             return False
@@ -91,6 +103,7 @@ class ViewRequests:
     def reset(self) -> None:
         """Stop all requests at the battery limit. Old sessions cannot renew it."""
         self.viewers.clear()
+        self.hls = False
         self.call = None
         self.pending_ring = None
         self.disconnected_at = None

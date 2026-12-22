@@ -255,24 +255,36 @@ async def check_view_sessions(hass, hub, entity_id):
         audio = "m=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=recvonly\r\n"
         video = "m=video 9 UDP/TLS/RTP/SAVPF 96\r\na=recvonly\r\n"
         await entity.async_handle_async_webrtc_offer("v=0\r\n" + video + audio, "preview", Mock())
-        assert not bridge.monitoring
+        assert bridge.monitoring and bridge.views.preview_only
+        assert not bridge.client.talk_requested and bridge.views.call is None
         await entity.async_handle_async_webrtc_offer("v=0\r\n" + audio + video, "ha", Mock())
-        assert bridge.monitoring and bridge.views.viewers == {"ha"}
+        assert bridge.monitoring and bridge.views.viewers == {"ha", "preview"}
         entity.close_webrtc_session("ha")
-        assert not bridge.monitoring and bridge.views.sessions == {"preview"}
+        assert bridge.monitoring and bridge.views.sessions == {"preview"}
         await event("call", action="answered", ring_id="ring", call_id="a", camera_entity_id="camera.other")
-        assert not bridge.monitoring
+        assert bridge.monitoring and bridge.views.call is None
         await event("call", action="answered", ring_id="ring", call_id="a", camera_entity_id=entity_id)
         assert bridge.monitoring and not bridge.client.talk_requested
         await event("call", action="ended", ring_id="ring", call_id="a", camera_entity_id=entity_id)
-        assert not bridge.monitoring
+        assert bridge.monitoring
         entity.close_webrtc_session("preview")
+        assert not bridge.monitoring
         provider.async_handle_async_webrtc_offer.side_effect = (
             lambda camera_, sdp, sid, send: send(camera.WebRTCError("failed", "test"))
         )
         await entity.async_handle_async_webrtc_offer("offer", "error", Mock())
         assert not bridge.monitoring and not bridge.views.sessions
         print("PASS: HA WebRTC sessions, provider errors, Companion preview, answer and hangup")
+        stream = await entity.async_create_stream()
+        output = stream.add_provider("hls")
+        assert not bridge.hls_active()  # preload alone
+        stream.endpoint_url("hls")
+        bridge._tick(asyncio.get_running_loop().time())
+        assert bridge.views.hls and bridge.monitoring
+        await stream.remove_provider(output)
+        bridge._tick(asyncio.get_running_loop().time())
+        assert not bridge.views.hls and not bridge.monitoring
+        print("PASS: actual HA HLS output, preload exclusion and player release")
     finally:
         remove()
         await hass.async_block_till_done()
@@ -352,7 +364,7 @@ async def main():
     hass.config.skip_pip = True
     try:
         assert await bootstrap.async_from_config_dict(
-            {"homeassistant": {"time_zone": "UTC", "unit_system": "metric", "country": "IT"}}, hass
+            {"homeassistant": {"time_zone": "UTC", "unit_system": "metric", "country": "IT"}, "stream": {}}, hass
         )
         await hass.async_start()
         from custom_components.switchbot_doorbell_local import config_flow as cf
