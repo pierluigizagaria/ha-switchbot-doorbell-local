@@ -163,6 +163,34 @@ async def check_oauth(hass, cf):
     print("PASS: SwitchBot OAuth URL, rejection, simulated grant and local-only entry")
 
 
+async def check_video_ready(hass, hub, camera_id, live_id):
+    """Packets without a readable keyframe must not advertise live video."""
+    from custom_components.switchbot_doorbell_local.protocol import appmsg, client
+
+    secondary = hub.bridge.client
+    secondary._media_key = (bytes(16), bytes(16))
+    key = appmsg.build(appmsg.MsgType.VIDEO_KEY, b"test")
+    delta = appmsg.build(appmsg.MsgType.VIDEO, b"\x41\x22")
+
+    async def check(live):
+        await hass.async_block_till_done()
+        assert hass.states.get(camera_id).state == ("streaming" if live else "idle")
+        assert hass.states.get(live_id).state == ("on" if live else "off")
+
+    secondary._handle_module(appmsg.ModuleMessage(0, 1, "media/stream", {"type": "pushplay"}, ""))
+    secondary._handle(client.CHANNEL_SD, delta)
+    await check(False)
+    with patch.object(client, "decrypt", return_value=b"\x00\x00\x01\x65"):
+        secondary._handle(client.CHANNEL_SD, key)
+    await check(True)
+    with patch.object(client, "decrypt", side_effect=ValueError):
+        secondary._handle(client.CHANNEL_SD, key)
+    secondary._handle(client.CHANNEL_SD, delta)
+    await check(False)
+    secondary.stream_ended()
+    print("PASS: HA camera and live sensor require a readable video keyframe")
+
+
 async def check_snapshot(hub):
     """Send a synthetic keyframe repeatedly to the real FFmpeg snapshot reader."""
     process = await asyncio.create_subprocess_exec(
@@ -386,6 +414,8 @@ async def main():
             hub.bridge.client._set_connected(True)
             hub.bridge.client._channels = {1: Mock(), 2: Mock()}
             await check_view_sessions(hass, hub, camera.entity_id)
+            live = next(e for e in entities if e.unique_id.endswith("_streaming"))
+            await check_video_ready(hass, hub, camera.entity_id, live.entity_id)
             hub._on_ring()
             await hass.async_block_till_done()
             assert events[0].data["device_id"] == camera.device_id

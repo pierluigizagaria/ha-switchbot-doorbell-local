@@ -31,7 +31,8 @@ doorbell ──Wi‑Fi──> indoor monitor (master) ──KCP/UDP 43210──>
 ```
 
 1. Over Bluetooth, using the monitor's encrypted SwitchBot BLE channel, the integration asks
-   the monitor for a *secondary-monitor key* (needed again only after the monitor reboots).
+   the monitor for a *secondary-monitor key*. The integration can renew it after
+   a monitor reboot, a lost connection or repeated video errors.
 2. It performs the secondary handshake (TCP 1600, AES-128-CBC) and keeps the SD and DATA KCP channels open.
 3. It republishes the media as a local RTSP stream with an ONVIF audio backchannel that
    Home Assistant's built-in go2rtc turns into WebRTC, including talk-back.
@@ -133,6 +134,23 @@ entities keep their IDs.
 
 The bus event `switchbot_doorbell_local_ring` includes the config entry ID and,
 once registered, the Home Assistant device ID.
+
+### If the image freezes
+
+**Connected to monitor** tracks the two network channels. **Live stream**
+turns on once the integration can read a video keyframe. The camera can
+still show a cached image while idle. To check a frozen stream, open the
+camera and compare the integration diagnostics a few seconds apart.
+`video_keyframes` should increase. A rising `keyframe_errors` count with
+no new readable keyframes indicates a problem upstream of the player.
+
+After three consecutive keyframe errors, the integration requests a fresh
+session over Bluetooth. It continues listening for rings during the request
+and defers the handoff while ringing or talking. Repeated recovery attempts
+are limited to one every five minutes. A lost network channel can also trigger
+a Bluetooth refresh on reconnect. Check `keyframe_reconnects`, `channel_timeouts`
+and `refresh_failures` in diagnostics. A client that timed out may need to
+reopen the camera after recovery.
 
 ## Limitations
 

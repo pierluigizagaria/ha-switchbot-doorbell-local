@@ -111,7 +111,7 @@ class DoorbellCamera(DoorbellEntity, Camera):
 
     @property
     def is_streaming(self) -> bool:
-        return self.hub.state.streaming
+        return self.hub.state.video_ready
 
     async def stream_source(self) -> str | None:
         return self.hub.stream_url

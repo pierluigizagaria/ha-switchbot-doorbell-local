@@ -3,7 +3,7 @@
 import asyncio
 from types import SimpleNamespace
 import struct
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, call
 
 import pytest
 
@@ -306,28 +306,38 @@ async def test_rtsp_snapshot_and_overlapping_viewers(kit):
         await server.stop()
 
 
-async def test_two_confirmed_channels_and_single_handshake(monkeypatch):
-    """Local UDP master acknowledges only SD initially, then both channels."""
+@pytest.fixture
+async def master(monkeypatch):
+    """Local monitor with independent KCP conversations on every reconnect."""
     peers = {}
-    data_received = asyncio.Event()
-    ready = asyncio.Event()
-    allow_data = False
+    state = SimpleNamespace(allow_data=True, data_received=asyncio.Event(), channels=set())
 
     class Master(asyncio.DatagramProtocol):
         def datagram_received(self, packet, addr):
             conv = int.from_bytes(packet[:4], "little")
             channel = (conv >> 16) & 255
-            if channel == client.CHANNEL_DATA and not allow_data:
-                data_received.set()
+            if channel == client.CHANNEL_DATA and not state.allow_data:
+                state.data_received.set()
                 return
-            if channel not in peers:
-                peers[channel] = KcpSession(conv, lambda ack: transport.sendto(ack, addr))
-            peers[channel].input(packet)
+            state.channels.add(channel)
+            if conv not in peers:
+                peers[conv] = KcpSession(conv, lambda ack: transport.sendto(ack, addr))
+            peers[conv].input(packet)
 
     transport, _ = await asyncio.get_running_loop().create_datagram_endpoint(
         Master, local_addr=("127.0.0.1", 0)
     )
     monkeypatch.setattr(client, "KCP_PORT", transport.get_extra_info("sockname")[1])
+    try:
+        yield state
+    finally:
+        transport.close()
+
+
+async def test_two_confirmed_channels_and_single_handshake(monkeypatch, master):
+    """Local UDP master acknowledges only SD initially, then both channels."""
+    master.allow_data = False
+    ready = asyncio.Event()
     handshake = AsyncMock()
     monkeypatch.setattr(client, "handshake", handshake)
     provider = AsyncMock()
@@ -336,13 +346,165 @@ async def test_two_confirmed_channels_and_single_handshake(monkeypatch):
     )
     try:
         secondary.start(("a" * 16, bytes(16)))
-        await asyncio.wait_for(data_received.wait(), 2)
+        await asyncio.wait_for(master.data_received.wait(), 2)
         assert not secondary.connected
-        allow_data = True
+        master.allow_data = True
         await asyncio.wait_for(ready.wait(), 2)
-        assert secondary.connected and set(peers) == {1, 2}
+        assert secondary.connected and master.channels == {1, 2}
         handshake.assert_not_called()
         provider.assert_not_called()
     finally:
         await secondary.stop()
-        transport.close()
+
+
+async def test_unreadable_keyframes_renew_session_after_talk(monkeypatch, master):
+    ready = asyncio.Event()
+    provider = AsyncMock(return_value="b" * 16)
+    handshake = AsyncMock(return_value=bytes(16))
+    monkeypatch.setattr(client, "handshake", handshake)
+    decode = Mock(side_effect=ValueError)
+    monkeypatch.setattr(client, "decrypt", decode)
+    secondary = client.RepeaterClient(
+        "127.0.0.1", MAC, provider, on_state=lambda s: ready.set() if s.connected else None
+    )
+    key = appmsg.build(appmsg.MsgType.VIDEO_KEY, b"test")
+    delta = appmsg.build(appmsg.MsgType.VIDEO, b"delta")
+
+    def failed_group():
+        secondary._handle(client.CHANNEL_SD, key)
+        secondary._handle(client.CHANNEL_SD, delta)
+
+    try:
+        secondary.start(("a" * 16, bytes(16)))
+        await asyncio.wait_for(ready.wait(), 2)
+        failed_group()
+        failed_group()
+        decode.side_effect = None
+        decode.return_value = b"\x00\x00\x01\x65"
+        secondary._handle(client.CHANNEL_SD, key)
+        assert secondary.state.video_ready
+        decode.side_effect = ValueError
+        failed_group()
+        await asyncio.sleep(0.08)
+        assert secondary.connected and secondary.video_keyframes == 1
+        assert secondary.keyframe_errors == 3 and not secondary.keyframe_reconnects
+
+        secondary.state.talk_owner = 123
+        failed_group()
+        failed_group()
+        await asyncio.sleep(0.08)
+        assert secondary.connected and secondary.state.streaming
+        assert not secondary.state.video_ready
+        secondary.set_talk(True)
+        secondary.state.talk_owner = 0
+        await asyncio.sleep(0.08)
+        assert secondary.connected
+        ready.clear()
+        secondary.set_talk(False)
+        await asyncio.wait_for(ready.wait(), 4)
+        assert secondary.connected and not secondary.state.streaming
+        assert not secondary.state.video_ready
+        assert secondary.sessions_started == 2 and secondary.keyframe_reconnects == 1
+        provider.assert_awaited_once_with(True)
+        handshake.assert_awaited_once_with("127.0.0.1", "b" * 16, MAC)
+
+        for _ in range(client.KEYFRAME_FAILURE_LIMIT):
+            failed_group()
+        await asyncio.sleep(0.08)
+        assert secondary.keyframe_reconnects == 1 and secondary.connected
+    finally:
+        await secondary.stop()
+
+
+@pytest.mark.parametrize("ble_available", [True, False])
+async def test_channel_loss_refreshes_once_then_reuses_cache(monkeypatch, master, ble_available):
+    """Simulate a night-time disconnect, then a second outage within the cooldown."""
+    ready = asyncio.Event()
+    provider = AsyncMock(return_value="b" * 16)
+    if not ble_available:
+        provider.side_effect = [OSError("unavailable"), "a" * 16, "a" * 16]
+    secondary = client.RepeaterClient(
+        "127.0.0.1", MAC, provider, on_state=lambda s: ready.set() if s.connected else None
+    )
+    monkeypatch.setattr(client, "handshake", AsyncMock(return_value=bytes(16)))
+    monkeypatch.setattr(secondary._stop, "wait", AsyncMock(return_value=None))
+    try:
+        secondary.start(("a" * 16, bytes(16)))
+        await asyncio.wait_for(ready.wait(), 2)
+        for channel in (client.CHANNEL_SD, client.CHANNEL_DATA):
+            ready.clear()
+            secondary._channels[channel].kcp.dead = True
+            await asyncio.wait_for(ready.wait(), 2)
+            assert secondary.connected
+        assert secondary.channel_timeouts == 2 and secondary.sessions_started == 3
+        assert provider.await_args_list == [call(True)] + [call(False)] * (1 if ble_available else 2)
+    finally:
+        await secondary.stop()
+
+
+@pytest.mark.parametrize("ble_available", [True, False])
+async def test_ring_during_media_refresh(monkeypatch, master, ble_available):
+    ready = asyncio.Event()
+    requested = asyncio.Event()
+    release = asyncio.Event()
+    ring = Mock()
+
+    async def provider(force):
+        assert force
+        requested.set()
+        await release.wait()
+        if not ble_available:
+            raise OSError("no Bluetooth")
+        return "b" * 16
+
+    secondary = client.RepeaterClient(
+        "127.0.0.1", MAC, provider, on_ring=ring, on_state=lambda s: ready.set() if s.connected else None
+    )
+    monkeypatch.setattr(client, "handshake", AsyncMock(return_value=bytes(16)))
+    try:
+        secondary.start(("a" * 16, bytes(16)))
+        await asyncio.wait_for(ready.wait(), 2)
+        secondary._failed_keyframes = client.KEYFRAME_FAILURE_LIMIT
+        await asyncio.wait_for(requested.wait(), 2)
+        display = appmsg.ModuleMessage(0, 0, "main/displayParams", {"dingdong": 1}, "")
+        secondary._handle_module(display)
+        ring.assert_called_once()
+        release.set()
+        await asyncio.sleep(0.08)
+        assert secondary.connected and not secondary.keyframe_reconnects
+        secondary._handle_module(appmsg.ModuleMessage(0, 0, "main/displayParams", {"dingdong": 0}, ""))
+        ready.clear()
+        if ble_available:
+            await asyncio.wait_for(ready.wait(), 2)
+            assert secondary.keyframe_reconnects == 1
+        else:
+            await asyncio.sleep(0.08)
+            assert secondary.refresh_failures == 1 and secondary.sessions_started == 1
+        assert secondary.connected
+    finally:
+        await secondary.stop()
+
+
+async def test_unload_cancels_pending_bluetooth_renewal(master):
+    ready = asyncio.Event()
+    started = asyncio.Event()
+    cancelled = asyncio.Event()
+
+    async def provider(force):
+        started.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            cancelled.set()
+
+    secondary = client.RepeaterClient(
+        "127.0.0.1", MAC, provider, on_state=lambda s: ready.set() if s.connected else None
+    )
+    try:
+        secondary.start(("a" * 16, bytes(16)))
+        await asyncio.wait_for(ready.wait(), 3)
+        secondary._failed_keyframes = client.KEYFRAME_FAILURE_LIMIT
+        await asyncio.wait_for(started.wait(), 2)
+    finally:
+        await secondary.stop()
+    assert cancelled.is_set() and secondary._renewal is None

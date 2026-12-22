@@ -36,7 +36,7 @@ DESCRIPTIONS = (
     DoorbellBinaryDescription(
         key="streaming",
         device_class=BinarySensorDeviceClass.RUNNING,
-        value=lambda s, _id: s.streaming,
+        value=lambda s, _id: s.video_ready,
     ),
     DoorbellBinaryDescription(
         key="call_answered",

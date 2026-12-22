@@ -31,6 +31,9 @@ KCP_PORT = 43210
 CHANNEL_SD = 1
 CHANNEL_DATA = 2
 RX_TIMEOUT = 12.0
+KEYFRAME_FAILURE_LIMIT = 3
+MEDIA_RECOVERY_COOLDOWN = 300.0
+BLE_REFRESH_TIMEOUT = 30.0
 
 
 def mac_id(mac: bytes) -> int:
@@ -51,6 +54,7 @@ class DoorbellState:
     motion: bool = False
     lock_state: int | None = None
     streaming: bool = False
+    video_ready: bool = False
     extra: dict = field(default_factory=dict)
 
 
@@ -115,6 +119,15 @@ class RepeaterClient:
         self._last_ring = 0.0
         self._counter = random.randrange(255)
         self.sessions_started = 0
+        self.video_keyframes = 0
+        self.keyframe_errors = 0
+        self.keyframe_reconnects = 0
+        self.channel_timeouts = 0
+        self.refresh_failures = 0
+        self._failed_keyframes = 0
+        self._recover_after = 0.0
+        self._refresh_after_loss = 0.0
+        self._renewal: asyncio.Task[str | None] | None = None
         self.monitor_requests = 0
         self.talk_requests = 0
         self.audio_sent = 0
@@ -138,18 +151,35 @@ class RepeaterClient:
     async def _run(self, initial_session: tuple[str, bytes] | None = None) -> None:
         backoff = 2.0
         force_new_key = False
+        pending_key = None
         while not self._stop.is_set():
             try:
                 if initial_session is None:
-                    key = await self._key_provider(force_new_key)
+                    key, pending_key = pending_key, None
+                    if force_new_key:
+                        key = await self._refresh_key()
+                        force_new_key = False
+                    if key is None:
+                        # The cached key may still restore rings if BLE is down.
+                        key = await self._key_provider(False)
                     iv = await handshake(self.host, key, self.mac)
                 else:
                     key, iv = initial_session
                     initial_session = None
                 self._media_key = (key.encode("latin-1"), iv)
-                force_new_key = False
                 backoff = 2.0
-                await self._session()
+                try:
+                    pending_key = await self._session()
+                finally:
+                    if self._renewal is not None:
+                        self._renewal.cancel()
+                        await asyncio.gather(self._renewal, return_exceptions=True)
+                        self._renewal = None
+                # After losing a confirmed transport, refresh before the
+                # next ring. Avoid repeated BLE requests on an unstable LAN.
+                if pending_key is None and self.connected and time.monotonic() >= self._refresh_after_loss:
+                    self._refresh_after_loss = time.monotonic() + MEDIA_RECOVERY_COOLDOWN
+                    force_new_key = True
             except WrongKeyError as err:
                 _LOGGER.info("Handshake rejected (%s); requesting a new key", err)
                 force_new_key = True
@@ -161,13 +191,45 @@ class RepeaterClient:
                 _LOGGER.exception("Unexpected error in the secondary-monitor session")
             self._close_channels()
             self._set_connected(False)
+            if pending_key is not None:
+                continue  # the replacement is ready, minimise the gap between sessions
             try:
                 await asyncio.wait_for(self._stop.wait(), backoff)
             except asyncio.TimeoutError:
                 pass
             backoff = min(backoff * 2, 60.0)
 
-    async def _session(self) -> None:
+    async def _refresh_key(self) -> str | None:
+        """Bound the Bluetooth wait during recovery."""
+        try:
+            async with asyncio.timeout(BLE_REFRESH_TIMEOUT):
+                return await self._key_provider(True)
+        except Exception as err:  # noqa: BLE001
+            self.refresh_failures += 1
+            _LOGGER.warning("Monitor key refresh failed (%s)", type(err).__name__)
+            return None
+
+    def _media_recovery(self, now: float) -> str | None:
+        """Keep both channels running during BLE and defer a handoff during calls."""
+        if self.talk_requested or self.state.talk_owner or self.state.ringing:
+            return None
+        if self._renewal is not None:
+            if self._renewal.done():
+                key = self._renewal.result()
+                self._renewal = None
+                if key is not None:
+                    self.keyframe_reconnects += 1
+                return key
+        elif self._failed_keyframes >= KEYFRAME_FAILURE_LIMIT and now >= self._recover_after:
+            self._recover_after = now + MEDIA_RECOVERY_COOLDOWN
+            self._failed_keyframes = 0
+            _LOGGER.warning("Repeated unreadable video keyframes; renewing the monitor session")
+            self._renewal = asyncio.get_running_loop().create_task(self._refresh_key())
+        return None
+
+    async def _session(self) -> str | None:
+        """Run both channels until transport loss or a replacement key is ready."""
+        self._failed_keyframes = 0
         loop = asyncio.get_running_loop()
         # Native secondary displays use SD and DATA with successive nonzero counters.
         for channel in (CHANNEL_SD, CHANNEL_DATA):
@@ -184,6 +246,8 @@ class RepeaterClient:
         next_beat = 0.0
         while not self._stop.is_set():
             now = time.monotonic()
+            if (replacement := self._media_recovery(now)) is not None:
+                return replacement
             if now >= next_beat:
                 beat += 1
                 next_beat = now + 1.0
@@ -193,11 +257,13 @@ class RepeaterClient:
                 proto.kcp.update(now)
                 if now - proto.kcp.last_rx > RX_TIMEOUT or proto.kcp.dead:
                     _LOGGER.info("Monitor channel %s stopped answering; reconnecting", proto.channel)
-                    return
+                    self.channel_timeouts += 1
+                    return None
             if not self.state.connected and all(p.kcp.last_rx > opened for p in self._channels.values()):
                 _LOGGER.info("Monitor confirmed the media and data channels")
                 self._set_connected(True)
             await asyncio.sleep(0.02)
+        return None
 
     def _close_channels(self) -> None:
         for proto in self._channels.values():
@@ -234,6 +300,7 @@ class RepeaterClient:
             self.state.connected = value
             if not value:
                 self.state.streaming = False
+                self.state.video_ready = False
                 self.state.talk_owner = 0
                 self.state.ringing = False
                 self.state.motion = False
@@ -303,11 +370,19 @@ class RepeaterClient:
             try:
                 msg.body = decrypt(*self._media_key, msg.body)
             except ValueError:
+                self.keyframe_errors += 1
+                self._failed_keyframes += 1
+                if self.state.video_ready:
+                    self.state.video_ready = False
+                    self._emit_state()
                 _LOGGER.debug("Cannot decrypt a keyframe (%d bytes)", len(msg.body))
                 return
+            self.video_keyframes += 1
+            self._failed_keyframes = 0
         if msg.is_video:
-            if not self.state.streaming:
+            if not self.state.streaming or (msg.type == MsgType.VIDEO_KEY and not self.state.video_ready):
                 self.state.streaming = True
+                self.state.video_ready = msg.type == MsgType.VIDEO_KEY
                 self._emit_state()
             if self._on_video:
                 self._on_video(msg)
@@ -360,4 +435,5 @@ class RepeaterClient:
         """Called by the owner when media stopped arriving."""
         if self.state.streaming:
             self.state.streaming = False
+            self.state.video_ready = False
             self._emit_state()
