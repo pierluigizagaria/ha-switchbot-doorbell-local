@@ -53,7 +53,7 @@ LOCKOUT_MINUTES = 5
 PERIPHERAL_ATTEMPTS = 6
 PERIPHERAL_RETRY = 20.0
 # Seconds between checks that the lock advertisement is still on.
-WATCHDOG_INTERVAL = 30
+WATCHDOG_INTERVAL = 10
 
 
 class DoorbellHub:
