@@ -149,8 +149,12 @@ class DoorbellHub:
                 emulator = LockEmulator(key, self._on_lock_command)
                 # BlueZ may refuse the short advertising interval, or be busy for a
                 # while after a restart: the last attempts use its default interval.
-                self._peripheral = LockPeripheral(emulator, fast=attempt <= PERIPHERAL_ATTEMPTS // 2)
-                address = await self._peripheral.start()
+                self._peripheral = LockPeripheral(
+                    emulator, fast=attempt <= PERIPHERAL_ATTEMPTS // 2, monitor_address=self.ble_address
+                )
+                # Never while a key request holds the monitor's Bluetooth link.
+                async with self._key_lock:
+                    address = await self._peripheral.start()
                 self._emulator = emulator
                 break
             except asyncio.CancelledError:

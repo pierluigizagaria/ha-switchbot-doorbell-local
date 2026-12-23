@@ -9,6 +9,7 @@ Linux / BlueZ only. No postponed annotations here: dbus-fast reads the D-Bus
 signatures from them.
 """
 
+import asyncio
 import logging
 
 from dbus_fast import BusType, Message, MessageType, Variant
@@ -141,9 +142,16 @@ class _FastAdvertisement(_Advertisement):
 class LockPeripheral:
     """The adapter, its GATT application and its advertisement."""
 
-    def __init__(self, emulator: LockEmulator, adapter: str | None = None, fast: bool = True) -> None:
+    def __init__(
+        self,
+        emulator: LockEmulator,
+        adapter: str | None = None,
+        fast: bool = True,
+        monitor_address: str | None = None,
+    ) -> None:
         self._emulator = emulator
         self._fast = fast
+        self._monitor_address = monitor_address
         self._adapter_name = adapter
         self._bus: MessageBus | None = None
         self._adapter_path: str | None = None
@@ -200,22 +208,47 @@ class LockPeripheral:
         self._bus.export(RX_PATH, self._rx)
         self._bus.export(TX_PATH, self._tx)
         self._bus.export(ADV_PATH, (_FastAdvertisement if self._fast else _Advertisement)(address))
+        connected = [
+            interfaces["org.bluez.Device1"]["Address"].value
+            for path, interfaces in objects.items()
+            if path.startswith(self._adapter_path + "/")
+            and "org.bluez.Device1" in interfaces
+            and interfaces["org.bluez.Device1"].get("Connected", Variant("b", False)).value
+        ]
+        _LOGGER.debug("Devices connected to %s: %s", self._adapter_path, connected)
         try:
             await self._call(
                 self._adapter_path, "org.bluez.GattManager1", "RegisterApplication", "oa{sv}", [APP_PATH, {}]
             )
-            await self._call(
-                self._adapter_path,
-                "org.bluez.LEAdvertisingManager1",
-                "RegisterAdvertisement",
-                "oa{sv}",
-                [ADV_PATH, {}],
-            )
+            try:
+                await self._register_advertisement()
+            except PeripheralError:
+                # A link the monitor's chip kept open to the previous lock (for
+                # example across a Home Assistant restart) stops the adapter from
+                # advertising: drop it and try again.
+                if not self._monitor_address or self._monitor_address.upper() not in (
+                    a.upper() for a in connected
+                ):
+                    raise
+                device = self._adapter_path + "/dev_" + self._monitor_address.upper().replace(":", "_")
+                _LOGGER.debug("Disconnecting the monitor's leftover link %s", device)
+                await self._call(device, "org.bluez.Device1", "Disconnect")
+                await asyncio.sleep(2)
+                await self._register_advertisement()
         except Exception:
             await self.stop()
             raise
         _LOGGER.info("Bluetooth adapter %s advertises as the monitor's lock", self._adapter_path)
         return self.address
+
+    async def _register_advertisement(self) -> None:
+        await self._call(
+            self._adapter_path,
+            "org.bluez.LEAdvertisingManager1",
+            "RegisterAdvertisement",
+            "oa{sv}",
+            [ADV_PATH, {}],
+        )
 
     async def stop(self) -> None:
         if self._bus is None:
