@@ -11,11 +11,13 @@ CONF_REPEATER_MAC = "repeater_mac"
 CONF_TALK_VOLUME = "talk_volume"
 CONF_MONITOR_TIMEOUT = "monitor_timeout"
 CONF_AUTO_MONITOR = "auto_monitor"
+CONF_UNLOCK_KEY = "unlock_key"
 
 DEFAULT_TALK_VOLUME = 5
 DEFAULT_MONITOR_TIMEOUT = 120
 
 EVENT_RING = f"{DOMAIN}_ring"
+EVENT_UNLOCK_KEY = f"{DOMAIN}_unlock_key"
 
 
 def signal_state(entry_id: str) -> str:
@@ -24,3 +26,7 @@ def signal_state(entry_id: str) -> str:
 
 def signal_ring(entry_id: str) -> str:
     return f"{DOMAIN}_{entry_id}_ring"
+
+
+def signal_unlock_key(entry_id: str) -> str:
+    return f"{DOMAIN}_{entry_id}_unlock_key"

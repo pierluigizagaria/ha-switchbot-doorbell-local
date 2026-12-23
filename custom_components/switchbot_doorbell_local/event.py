@@ -8,7 +8,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import DoorbellConfigEntry
-from .const import signal_ring
+from .const import signal_ring, signal_unlock_key
 from .entity import DoorbellEntity
 
 try:  # Home Assistant 2026.4+
@@ -22,7 +22,11 @@ except ImportError:  # pragma: no cover
 async def async_setup_entry(
     hass: HomeAssistant, entry: DoorbellConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
 ) -> None:
-    async_add_entities([DoorbellRingEvent(entry.runtime_data)])
+    hub = entry.runtime_data
+    entities: list[EventEntity] = [DoorbellRingEvent(hub)]
+    if hub.unlock_key:
+        entities.append(UnlockKeyEvent(hub))
+    async_add_entities(entities)
 
 
 class DoorbellRingEvent(DoorbellEntity, EventEntity):
@@ -42,4 +46,25 @@ class DoorbellRingEvent(DoorbellEntity, EventEntity):
     @callback
     def _ring(self) -> None:
         self._trigger_event(RING)
+        self.async_write_ha_state()
+
+
+class UnlockKeyEvent(DoorbellEntity, EventEntity):
+    """The monitor's unlock key, when the monitor is bound to a lock that does not exist."""
+
+    _attr_event_types = ["pressed"]
+    _always_available = True
+
+    def __init__(self, hub) -> None:
+        super().__init__(hub, "unlock_key")
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        self.async_on_remove(
+            async_dispatcher_connect(self.hass, signal_unlock_key(self.hub.entry.entry_id), self._pressed)
+        )
+
+    @callback
+    def _pressed(self) -> None:
+        self._trigger_event("pressed")
         self.async_write_ha_state()

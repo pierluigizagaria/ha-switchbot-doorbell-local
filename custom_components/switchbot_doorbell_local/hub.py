@@ -20,12 +20,15 @@ from .const import (
     CONF_MONITOR_TIMEOUT,
     CONF_REPEATER_MAC,
     CONF_TALK_VOLUME,
+    CONF_UNLOCK_KEY,
     DEFAULT_MONITOR_TIMEOUT,
     DEFAULT_TALK_VOLUME,
     DOMAIN,
     EVENT_RING,
+    EVENT_UNLOCK_KEY,
     signal_ring,
     signal_state,
+    signal_unlock_key,
 )
 from .protocol.blekey import fetch_repeater_info
 from .protocol.bridge import DoorbellBridge
@@ -50,6 +53,7 @@ class DoorbellHub:
         self._warning_active = False
         data = entry.data
         self.ble_address: str = data[CONF_BLE_ADDRESS].upper()
+        self.unlock_key: bool = entry.options.get(CONF_UNLOCK_KEY, False)
         self.bridge = DoorbellBridge(
             data[CONF_HOST],
             bytes.fromhex(data[CONF_REPEATER_MAC].replace(":", "")),
@@ -63,6 +67,8 @@ class DoorbellHub:
             on_monitor_warning=self._monitor_warning,
             on_state=self._on_state,
             on_ring=self._on_ring,
+            on_unlock_key=self._on_unlock_key,
+            hold_lock_ok=self.unlock_key,
         )
 
     @property
@@ -131,12 +137,7 @@ class DoorbellHub:
             self._warning_active = False
         async_dispatcher_send(self.hass, signal_state(self.entry.entry_id))
 
-    @callback
-    def _on_ring(self) -> None:
-        if self._snapshot_task is None:
-            self._snapshot_task = self.hass.async_create_background_task(
-                self._grab_snapshot(), "switchbot_doorbell_local snapshot"
-            )
+    def _event_data(self) -> dict:
         registry = dr.async_get(self.hass)
         identifier = (DOMAIN, self.ble_address)
         if hasattr(registry, "async_get_device_by_identifier"):
@@ -146,8 +147,22 @@ class DoorbellHub:
         data = {"config_entry_id": self.entry.entry_id}
         if device is not None:
             data["device_id"] = device.id
-        self.hass.bus.async_fire(EVENT_RING, data)
+        return data
+
+    @callback
+    def _on_ring(self) -> None:
+        if self._snapshot_task is None:
+            self._snapshot_task = self.hass.async_create_background_task(
+                self._grab_snapshot(), "switchbot_doorbell_local snapshot"
+            )
+        self.hass.bus.async_fire(EVENT_RING, self._event_data())
         async_dispatcher_send(self.hass, signal_ring(self.entry.entry_id))
+
+    @callback
+    def _on_unlock_key(self) -> None:
+        _LOGGER.debug("Unlock key pressed on the monitor")
+        self.hass.bus.async_fire(EVENT_UNLOCK_KEY, self._event_data())
+        async_dispatcher_send(self.hass, signal_unlock_key(self.entry.entry_id))
 
     async def _grab_snapshot(self) -> None:
         try:

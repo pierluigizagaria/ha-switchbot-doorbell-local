@@ -83,9 +83,10 @@
         "data": {
           "talk_volume": "Volume della voce al campanello (1-10)",
           "auto_monitor": "Sveglia il campanello aprendo la diretta",
-          "monitor_timeout": "Limite di durata della diretta"
+          "monitor_timeout": "Limite di durata della diretta",
+          "unlock_key": "Chiave di sblocco senza serratura (monitor legato a una serratura inesistente)"
         },
-        "description": "La diretta WebRTC può svegliare il campanello. Disattiva il risveglio automatico se usi una dashboard sempre aperta. Puoi comunque rispondere da Doorbell Companion."
+        "description": "La diretta WebRTC può svegliare il campanello. Disattiva il risveglio automatico se usi una dashboard sempre aperta. Puoi comunque rispondere da Doorbell Companion. Con l'opzione chiave di sblocco, Home Assistant mantiene la serratura del monitor come chiusa, così la chiave resta utilizzabile, e segnala ogni pressione come evento (sul monitor compare comunque \"sblocco fallito\")."
       }
     }
   },
@@ -97,6 +98,16 @@
           "event_type": {
             "state": {
               "ring": "Suonata"
+            }
+          }
+        }
+      },
+      "unlock_key": {
+        "name": "Chiave di sblocco",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "pressed": "Premuta"
             }
           }
         }

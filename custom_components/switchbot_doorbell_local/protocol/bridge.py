@@ -49,6 +49,8 @@ class DoorbellBridge:
         on_monitor_warning: Callable[[], None] | None = None,
         on_state: Callable[[DoorbellState], None] | None = None,
         on_ring: Callable[[], None] | None = None,
+        on_unlock_key: Callable[[], None] | None = None,
+        hold_lock_ok: bool = False,
     ) -> None:
         self._on_state = on_state
         self._on_ring = on_ring
@@ -80,6 +82,8 @@ class DoorbellBridge:
             on_ring=self._ring,
             on_video=self._video,
             on_audio=self._audio,
+            on_unlock_key=on_unlock_key,
+            hold_lock_ok=hold_lock_ok,
         )
         self.rtsp = RtspServer(
             rtsp_host,

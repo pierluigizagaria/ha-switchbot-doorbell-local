@@ -125,12 +125,28 @@ entities keep their IDs.
 | Entity | Notes |
 |---|---|
 | `camera.*` | live view and cached ring snapshot |
-| `event.*` | `ring` |
+| `event.*` | `ring`; `pressed` for the unlock key (only with the unlock key option) |
 | `binary_sensor.*` | connected, live stream, call answered, talking from Home Assistant, motion, person |
 | `sensor.*` | battery, Wi‑Fi signal, lock state (last two disabled by default) |
 
 The bus event `switchbot_doorbell_local_ring` includes the config entry ID and,
 once registered, the Home Assistant device ID.
+
+### Unlock key without a lock
+
+The indoor monitor shows its unlock key only when a SwitchBot lock is bound to
+it. If you bind the monitor to a lock address where no lock exists, the key can
+drive something else, for example a gate, through Home Assistant:
+
+1. Bind the monitor to a lock address with no lock behind it. The integration
+   does not do this step yet.
+2. Enable **Unlock key without a lock** in the integration options.
+
+Home Assistant then keeps the monitor's lock shown as locked, so the key stays
+usable. Each press fires the **Unlock key** event (`pressed`) and the bus event
+`switchbot_doorbell_local_unlock_key`. The monitor still shows "unlock failed",
+because no lock answers. A press reaches Home Assistant when the monitor's
+Bluetooth chip gives up, a few seconds after the press.
 
 ### If the image freezes
 
@@ -151,6 +167,8 @@ reopen the camera after recovery.
 
 ## Limitations
 
+- With **Unlock key without a lock**, the monitor still shows "unlock failed"
+  after each press. Do not enable it if a real lock is bound to the monitor.
 - Only one monitor can hold the conversation: if you answer on the physical monitor,
   Home Assistant cannot talk until it is released (and vice versa).
 - The indoor display can warn about a disconnected secondary even when HA receives

@@ -83,9 +83,10 @@
         "data": {
           "talk_volume": "Talk volume at the doorbell (1-10)",
           "auto_monitor": "Wake the doorbell when opening live video",
-          "monitor_timeout": "Live view time limit"
+          "monitor_timeout": "Live view time limit",
+          "unlock_key": "Unlock key without a lock (monitor bound to a lock that does not exist)"
         },
-        "description": "Opening a WebRTC live view can wake the doorbell. Disable automatic wake for always-on dashboards. You can still answer Doorbell Companion calls."
+        "description": "Opening a WebRTC live view can wake the doorbell. Disable automatic wake for always-on dashboards. You can still answer Doorbell Companion calls. With the unlock key option, Home Assistant keeps the monitor's lock shown as locked so its key stays usable, and reports each press as an event (the monitor still shows \"unlock failed\")."
       }
     }
   },
@@ -97,6 +98,16 @@
           "event_type": {
             "state": {
               "ring": "Ring"
+            }
+          }
+        }
+      },
+      "unlock_key": {
+        "name": "Unlock key",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "pressed": "Pressed"
             }
           }
         }

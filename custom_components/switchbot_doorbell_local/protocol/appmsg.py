@@ -138,6 +138,23 @@ def monitor_view(mac: bytes, active: bool, tick_us: int) -> bytes:
     return build(MsgType.MODULE, body, u64={32: tick_us, 40: tick_us}, byte10=2)
 
 
+# Lock states as the monitor's screen understands them (main/hubLockState).
+SCREEN_LOCK_ABNORMAL = 2
+SCREEN_LOCK_LOCKED = 3
+SCREEN_LOCK_UNLOCKED = 4
+
+
+def screen_lock_state(state: int, tick_us: int) -> bytes:
+    """``main/hubLockState`` for the master's own screen.
+
+    The master forwards a secondary's type-8 message to the module named in its
+    header, so the screen takes this as if its Main had sent it.
+    """
+    body = struct.pack("<4I", 0, Module.LVGL, 4, 1)
+    body += b"main/hubLockState=" + json.dumps({"lockState": state}, separators=(",", ":")).encode() + b"\x00"
+    return build(MsgType.MODULE, body, u64={32: tick_us, 40: tick_us}, byte10=2)
+
+
 @dataclass(slots=True)
 class ModuleMessage:
     """A parsed type-8 message: four header words plus a text payload."""

@@ -43,6 +43,7 @@ from .const import (
     CONF_MONITOR_TIMEOUT,
     CONF_REPEATER_MAC,
     CONF_TALK_VOLUME,
+    CONF_UNLOCK_KEY,
     DEFAULT_MONITOR_TIMEOUT,
     DEFAULT_TALK_VOLUME,
     DOMAIN,
@@ -340,6 +341,7 @@ class DoorbellOptionsFlow(OptionsFlow):
                 CONF_TALK_VOLUME: int(user_input[CONF_TALK_VOLUME]),
                 CONF_AUTO_MONITOR: user_input[CONF_AUTO_MONITOR],
                 CONF_MONITOR_TIMEOUT: int(user_input[CONF_MONITOR_TIMEOUT]),
+                CONF_UNLOCK_KEY: user_input[CONF_UNLOCK_KEY],
             })
         return self.async_show_form(
             step_id="init",
@@ -356,6 +358,9 @@ class DoorbellOptionsFlow(OptionsFlow):
                         CONF_MONITOR_TIMEOUT,
                         default=self.config_entry.options.get(CONF_MONITOR_TIMEOUT, DEFAULT_MONITOR_TIMEOUT),
                     ): NumberSelector(NumberSelectorConfig(min=30, max=300, step=30, unit_of_measurement="s")),
+                    vol.Required(
+                        CONF_UNLOCK_KEY, default=self.config_entry.options.get(CONF_UNLOCK_KEY, False)
+                    ): BooleanSelector(),
                 }
             ),
         )

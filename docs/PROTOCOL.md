@@ -108,3 +108,42 @@ The streaming sensor can stay on for six seconds after the last frame.
 2. The master answers `0x1b` `{"type":"hub_talk","talkStatus":<id>}` if nobody else holds the call.
 3. Send type-2 messages on SD: codec 4, 640 bytes (20 ms) of PCM16 16 kHz each.
 4. Release with `onOff: 0`.
+
+## 7. Lock state and the unlock key
+
+On the master, a press of the screen's unlock key goes to Main as
+`main/hubLockControl`, then over UART to the monitor's Bluetooth chip, which
+contacts the bound lock. Every lock report from the chip becomes
+`main/hubLockState={"lockState":N}` for the master's screen **and every
+secondary**. The chip state maps to `N` as 0 → 3 (locked), 2 → 4 (unlocked),
+1 or 3 → 2 (abnormal).
+
+The screen keeps the last `lockState` it received:
+
+| `lockState` | Screen |
+|---|---|
+| 2 | abnormal: the key only shows "lock abnormal, contact the owner" |
+| 3 | locked |
+| 4 | unlocked |
+
+During the unlock animation the screen shows success only if it receives `4`.
+A `3` is ignored while unlocking.
+
+The master forwards a secondary's type-8 message to the module named in its
+header (`RepeaterApp_server_recv_handle`: anything but the repeater module goes
+to `RepeaterApp_msg_send_async`). A secondary can therefore send the screen
+module (`2`, method `4`) the same text Main sends:
+
+```
+main/hubLockState={"lockState":3}\0
+```
+
+With the monitor bound to a lock address where no lock exists, each press ends
+with the chip reporting `lockState` 2 to every secondary a few seconds later.
+The integration treats that as a key press and resends `3` so the key stays
+usable.
+
+The master keeps at most five secondaries (`repeater_add_quadruples`). A
+handshake with a new MAC takes a slot even when it fails. A restart frees the
+slots that never completed a handshake.
+
