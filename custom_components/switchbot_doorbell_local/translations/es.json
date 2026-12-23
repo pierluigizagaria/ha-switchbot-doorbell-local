@@ -1,0 +1,153 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Elige tu monitor",
+        "description": "Identifica el monitor interior por los cuatro últimos caracteres de su dirección Bluetooth.",
+        "data": {
+          "ble_address": "Monitor interior"
+        }
+      },
+      "key_source": {
+        "title": "Acceso al monitor",
+        "description": "**Monitor {suffix}**\n\nCon OAuth inicias sesión en la web de SwitchBot sin introducir tu contraseña en Home Assistant. Tras la configuración, el monitor funciona en local.",
+        "menu_options": {
+          "oauth_login": "Iniciar sesión con SwitchBot (OAuth, recomendado)",
+          "account": "Usar correo y contraseña",
+          "manual_key": "Introducir la clave Bluetooth manualmente"
+        }
+      },
+      "manual_key": {
+        "title": "Clave Bluetooth",
+        "data": {
+          "key_id": "ID de clave (2 caracteres hexadecimales)",
+          "encryption_key": "Clave de cifrado (32 caracteres hexadecimales)"
+        }
+      },
+      "account": {
+        "title": "Cuenta de SwitchBot",
+        "description": "Inicia sesión una vez para solicitar la clave de este monitor. Tu correo y tu contraseña no se guardan. Si SwitchBot no proporciona la clave, puedes introducirla manualmente.",
+        "data": {
+          "username": "Correo electrónico",
+          "password": "Contraseña"
+        }
+      },
+      "manual_address": {
+        "title": "Introducir la dirección Bluetooth manualmente",
+        "description": "Introduce la dirección Bluetooth del monitor interior. Deja la dirección IP en blanco para detectarla automáticamente.",
+        "data": {
+          "host": "Dirección IP del monitor (opcional)",
+          "ble_address": "Dirección Bluetooth del monitor"
+        }
+      },
+      "no_monitors": {
+        "title": "No se han encontrado monitores nuevos",
+        "description": "Comprueba que el monitor interior esté configurado, encendido y al alcance del Bluetooth de Home Assistant.",
+        "menu_options": {
+          "user": "Buscar de nuevo",
+          "manual_address": "Introducir la dirección Bluetooth manualmente"
+        }
+      },
+      "auth": {
+        "title": "Iniciar sesión con SwitchBot",
+        "description": "Completa el inicio de sesión en la ventana de SwitchBot."
+      }
+    },
+    "error": {
+      "invalid_mac": "Dirección Bluetooth no válida",
+      "invalid_key_format": "El ID de clave debe tener 2 caracteres hexadecimales y la clave 32",
+      "account_failed": "No se ha podido obtener una clave válida. Comprueba que el monitor esté vinculado a esta cuenta o introduce la clave manualmente.",
+      "ble_not_found": "Ningún adaptador ni proxy Bluetooth ve el monitor",
+      "ble_refused": "El monitor ha rechazado la clave Bluetooth",
+      "cannot_connect": "El monitor no ha aceptado la conexión como monitor secundario",
+      "unknown": "Error inesperado",
+      "invalid_auth": "No se ha podido iniciar sesión en SwitchBot. Comprueba tus credenciales e inténtalo de nuevo.",
+      "no_monitor_ip": "El monitor no ha indicado una dirección IP válida. Vuelve a iniciar la configuración e introduce la dirección IP del monitor."
+    },
+    "abort": {
+      "already_configured": "Este monitor ya está configurado",
+      "not_supported": "Este dispositivo no es un monitor interior compatible.",
+      "key_unavailable": "No se ha podido obtener una clave válida. Comprueba que el monitor esté vinculado a esta cuenta o introduce la clave manualmente.",
+      "oauth_unavailable": "Esta versión de Home Assistant no admite OAuth de SwitchBot.",
+      "ble_not_found": "Ningún adaptador ni proxy Bluetooth ve el monitor",
+      "ble_refused": "El monitor ha rechazado la clave Bluetooth",
+      "no_monitor_ip": "El monitor no ha indicado una dirección IP válida. Vuelve a iniciar la configuración e introduce la dirección IP del monitor.",
+      "cannot_connect": "El monitor no ha aceptado la conexión como monitor secundario",
+      "unknown": "Error inesperado"
+    },
+    "flow_title": "SwitchBot Video Doorbell ({suffix})"
+  },
+  "options": {
+    "step": {
+      "init": {
+        "data": {
+          "talk_volume": "Volumen de la voz en el timbre (1-10)",
+          "auto_monitor": "Despertar el timbre al abrir el vídeo en directo",
+          "monitor_timeout": "Límite de tiempo del vídeo en directo",
+          "unlock_key": "Tecla de desbloqueo sin cerradura (el Bluetooth de Home Assistant se hace pasar por la cerradura)"
+        },
+        "description": "Abrir un vídeo en directo WebRTC puede despertar el timbre. Desactiva el despertar automático en paneles siempre abiertos. Puedes seguir respondiendo a las llamadas de Doorbell Companion. Con la opción de tecla de desbloqueo, el adaptador Bluetooth de Home Assistant se hace pasar por una cerradura SwitchBot vinculada al monitor, en lugar de cualquier cerradura ya vinculada, y cada pulsación de la tecla de desbloqueo del monitor genera un evento."
+      }
+    }
+  },
+  "entity": {
+    "event": {
+      "doorbell": {
+        "name": "Timbre",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "ring": "Llamada"
+            }
+          }
+        }
+      },
+      "unlock_key": {
+        "name": "Tecla de cerradura",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "unlock": "Desbloquear",
+              "lock": "Bloquear"
+            }
+          }
+        }
+      }
+    },
+    "binary_sensor": {
+      "connected": {
+        "name": "Conectado al monitor"
+      },
+      "streaming": {
+        "name": "Vídeo en directo"
+      },
+      "call_answered": {
+        "name": "Llamada respondida"
+      },
+      "talking_from_home_assistant": {
+        "name": "Hablando desde Home Assistant"
+      },
+      "motion": {
+        "name": "Movimiento"
+      },
+      "person": {
+        "name": "Persona"
+      }
+    },
+    "sensor": {
+      "battery": {
+        "name": "Batería"
+      },
+      "wifi_signal": {
+        "name": "Señal Wi-Fi"
+      }
+    }
+  },
+  "selector": {
+    "monitor": {
+      "options": {
+        "manual": "Manual"
+      }
+    }
+  }
+}

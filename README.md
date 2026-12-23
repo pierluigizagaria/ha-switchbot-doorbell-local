@@ -19,6 +19,8 @@ doorbell event with a camera can find them. To get calls and talk from your
 phone, we recommend [Doorbell Companion](https://github.com/Niek/doorbell-companion),
 a separate project that works with this integration.
 
+The interface is available in English, Italian, German, French and Spanish.
+
 > Unofficial project, not affiliated with or endorsed by SwitchBot / Wonderlabs.
 > It talks to your own device on your own network.
 
