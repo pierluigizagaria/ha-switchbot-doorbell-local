@@ -136,17 +136,23 @@ once registered, the Home Assistant device ID.
 ### Unlock key without a lock
 
 The indoor monitor shows its unlock key only when a SwitchBot lock is bound to
-it. If you bind the monitor to a lock address where no lock exists, the key can
-drive something else, for example a gate, through Home Assistant:
+it. With **Unlock key without a lock** enabled in the integration options, the
+key can drive something else through Home Assistant, for example a gate.
 
-Enable **Unlock key without a lock** in the integration options. When the
-integration reloads, Home Assistant binds the monitor over Bluetooth to an
-address where no lock exists, replacing any lock bound to it. It retries every
-minute if the monitor is busy or out of range. It then keeps that lock shown as locked, so the
-key stays usable. Each press fires the **Unlock key** event (`pressed`) and the bus event
-`switchbot_doorbell_local_unlock_key`. The monitor still shows "unlock failed",
-because no lock answers. A press reaches Home Assistant when the monitor's
-Bluetooth chip gives up, a few seconds after the press.
+When the integration reloads, Home Assistant's own Bluetooth adapter starts
+advertising as a SwitchBot lock, and the monitor's unlock key is bound to it
+over Bluetooth, replacing any lock bound to the monitor. When you press the key,
+the monitor connects to Home Assistant and sends the unlock: Home Assistant fires
+the **Unlock key** event (`pressed`) and the bus event
+`switchbot_doorbell_local_unlock_key` at once, and answers like a lock that
+opened, so the monitor shows a successful unlock. The lock reports itself
+locked again after 5 seconds.
+
+This needs a local Bluetooth adapter on a Linux host with BlueZ (Home Assistant
+OS, for example) in range of the monitor; ESPHome proxies cannot advertise as a
+lock. Without one, the key is bound to an address where no lock exists: the
+press then reaches Home Assistant only when the monitor gives up, about 10
+seconds later, and the monitor shows "unlock failed".
 
 ### If the image freezes
 
@@ -167,8 +173,8 @@ reopen the camera after recovery.
 
 ## Limitations
 
-- With **Unlock key without a lock**, the monitor still shows "unlock failed"
-  after each press. Enabling it unbinds any real lock from the monitor: bind
+- With **Unlock key without a lock** and no local Bluetooth adapter that can
+  advertise, the monitor shows "unlock failed" after each press. Enabling it unbinds any real lock from the monitor: bind
   the lock again from the SwitchBot app if you turn the option off.
 - Only one monitor can hold the conversation: if you answer on the physical monitor,
   Home Assistant cannot talk until it is released (and vice versa).

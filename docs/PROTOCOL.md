@@ -139,9 +139,31 @@ main/hubLockState={"lockState":3}\0
 ```
 
 With the monitor bound to a lock address where no lock exists, each press ends
-with the chip reporting `lockState` 2 to every secondary a few seconds later.
-The integration treats that as a key press and resends `3` so the key stays
-usable.
+with the chip reporting `lockState` 2 to every secondary about 10 seconds later.
+Without a local adapter that can pose as the lock, the integration treats that
+as a key press and resends `3` so the key stays usable.
+
+### Posing as the bound lock
+
+The chip finds the bound lock by its advertisement, connects, and speaks the
+SwitchBot lock protocol on the usual service (`cba20d00…`, write `cba20002`,
+notify `cba20003`) with the key shared at binding time:
+
+```
+57 00 00 00 0f 21 03 <slot>        -> 01 00 00 00 <IV 16 bytes>
+57 <slot> <iv0 iv1> CTR(0f4e010300800101)  unlock
+                                   -> 01 <slot> <iv0 iv1> CTR(98 08 7f 7f 00)
+57 <slot> <iv0 iv1> CTR(0f4f8102)  state poll, about 1 s later
+                                   -> 01 <slot> <iv0 iv1> CTR(81|91 + 13 bytes)
+```
+
+Home Assistant's BlueZ adapter registers that service and a connectable
+advertisement copied from a SwitchBot Lock Ultra (manufacturer `0x0969`:
+`<address> 23 b2 00 26 00 00`; service data `fd3d`: `00 80 26 00 10 a5 b8`) on
+its public address, and the monitor is bound to that address. The unlock
+command then arrives about 100 ms after the IV request, and the monitor shows a
+successful unlock. Advertising every 30–60 ms instead of BlueZ's 1.28 s lets
+the chip find the lock sooner.
 
 The master keeps at most five secondaries (`repeater_add_quadruples`). A
 handshake with a new MAC takes a slot even when it fails. A restart frees the

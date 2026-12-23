@@ -84,9 +84,9 @@
           "talk_volume": "Talk volume at the doorbell (1-10)",
           "auto_monitor": "Wake the doorbell when opening live video",
           "monitor_timeout": "Live view time limit",
-          "unlock_key": "Unlock key without a lock (binds the monitor to an address with no lock)"
+          "unlock_key": "Unlock key without a lock (Home Assistant's Bluetooth poses as the lock)"
         },
-        "description": "Opening a WebRTC live view can wake the doorbell. Disable automatic wake for always-on dashboards. You can still answer Doorbell Companion calls. With the unlock key option, Home Assistant binds the monitor over Bluetooth to an address where no lock exists, replacing any lock bound to it, keeps that lock shown as locked so the key stays usable, and reports each press as an event. The monitor still shows \"unlock failed\"."
+        "description": "Opening a WebRTC live view can wake the doorbell. Disable automatic wake for always-on dashboards. You can still answer Doorbell Companion calls. With the unlock key option, Home Assistant's Bluetooth adapter poses as a SwitchBot lock bound to the monitor, replacing any lock bound to it, and each press of the monitor's unlock key fires an event."
       }
     }
   },
