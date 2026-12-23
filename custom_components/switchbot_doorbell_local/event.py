@@ -8,7 +8,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import DoorbellConfigEntry
-from .const import signal_ring, signal_unlock_key
+from .const import ACTION_LOCK, ACTION_UNLOCK, signal_ring, signal_unlock_key
 from .entity import DoorbellEntity
 
 try:  # Home Assistant 2026.4+
@@ -50,9 +50,9 @@ class DoorbellRingEvent(DoorbellEntity, EventEntity):
 
 
 class UnlockKeyEvent(DoorbellEntity, EventEntity):
-    """The monitor's unlock key, when the monitor is bound to a lock that does not exist."""
+    """The monitor's unlock and lock keys, when Home Assistant stands in for the lock."""
 
-    _attr_event_types = ["pressed"]
+    _attr_event_types = [ACTION_UNLOCK, ACTION_LOCK]
     _always_available = True
 
     def __init__(self, hub) -> None:
@@ -65,6 +65,6 @@ class UnlockKeyEvent(DoorbellEntity, EventEntity):
         )
 
     @callback
-    def _pressed(self) -> None:
-        self._trigger_event("pressed")
+    def _pressed(self, action: str) -> None:
+        self._trigger_event(action)
         self.async_write_ha_state()

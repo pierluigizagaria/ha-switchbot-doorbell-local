@@ -28,6 +28,8 @@ from .const import (
     DEFAULT_TALK_VOLUME,
     DOMAIN,
     EVENT_RING,
+    ACTION_LOCK,
+    ACTION_UNLOCK,
     EVENT_UNLOCK_KEY,
     signal_ring,
     signal_state,
@@ -36,7 +38,7 @@ from .const import (
 from .protocol.blekey import bind_lock, fetch_repeater_info
 from .protocol.bridge import DoorbellBridge
 from .protocol.client import DoorbellState
-from .protocol.lockemu import KIND_IV, KIND_UNLOCK, LockEmulator
+from .protocol.lockemu import KIND_IV, KIND_LOCK, KIND_UNLOCK, LockEmulator
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -168,6 +170,8 @@ class DoorbellHub:
         if kind == KIND_UNLOCK:
             self.bridge.client.report_unlock_key()
             self.hass.loop.call_later(RELOCK_DELAY, self._relock)
+        elif kind == KIND_LOCK:
+            self._fire_lock_key(ACTION_LOCK)
 
     @callback
     def _relock(self) -> None:
@@ -286,9 +290,13 @@ class DoorbellHub:
 
     @callback
     def _on_unlock_key(self) -> None:
-        _LOGGER.debug("Unlock key pressed on the monitor")
-        self.hass.bus.async_fire(EVENT_UNLOCK_KEY, self._event_data())
-        async_dispatcher_send(self.hass, signal_unlock_key(self.entry.entry_id))
+        self._fire_lock_key(ACTION_UNLOCK)
+
+    @callback
+    def _fire_lock_key(self, action: str) -> None:
+        _LOGGER.debug("Lock key on the monitor: %s", action)
+        self.hass.bus.async_fire(EVENT_UNLOCK_KEY, {**self._event_data(), "action": action})
+        async_dispatcher_send(self.hass, signal_unlock_key(self.entry.entry_id), action)
 
     async def _grab_snapshot(self) -> None:
         try:

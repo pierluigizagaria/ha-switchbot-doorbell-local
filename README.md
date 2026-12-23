@@ -126,7 +126,7 @@ entities keep their IDs.
 | Entity | Notes |
 |---|---|
 | `camera.*` | live view and cached ring snapshot |
-| `event.*` | **Doorbell** (`ring`); **Unlock key** (`pressed`, with the unlock key option) |
+| `event.*` | **Doorbell** (`ring`); **Lock key** (`pressed` = unlock, `lock`; with the unlock key option) |
 | `binary_sensor.*` | connected, live stream, call answered, talking from Home Assistant, motion, person |
 | `sensor.*` | battery, Wi‑Fi signal (disabled by default) |
 
@@ -143,10 +143,11 @@ When the integration reloads, Home Assistant's own Bluetooth adapter starts
 advertising as a SwitchBot lock, and the monitor's unlock key is bound to it
 over Bluetooth, replacing any lock bound to the monitor. When you press the key,
 the monitor connects to Home Assistant and sends the unlock: Home Assistant fires
-the **Unlock key** event (`pressed`) and the bus event
-`switchbot_doorbell_local_unlock_key` at once, and answers like a lock that
-opened, so the monitor shows a successful unlock. The lock reports itself
-locked again after 5 seconds.
+the **Lock key** event (`pressed`) and the bus event
+`switchbot_doorbell_local_unlock_key` (`action: pressed`) at once, and answers
+like a lock that opened, so the monitor shows a successful unlock. A lock
+command from the monitor fires the same event with `lock`. The lock reports
+itself locked again after 5 seconds.
 
 This needs a local Bluetooth adapter on a Linux host with BlueZ (Home Assistant
 OS, for example) in range of the monitor; ESPHome proxies cannot advertise as a

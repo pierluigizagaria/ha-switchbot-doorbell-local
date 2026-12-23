@@ -103,11 +103,12 @@
         }
       },
       "unlock_key": {
-        "name": "Unlock key",
+        "name": "Lock key",
         "state_attributes": {
           "event_type": {
             "state": {
-              "pressed": "Pressed"
+              "pressed": "Unlock",
+              "lock": "Lock"
             }
           }
         }

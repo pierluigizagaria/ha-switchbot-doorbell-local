@@ -103,11 +103,12 @@
         }
       },
       "unlock_key": {
-        "name": "Chiave di sblocco",
+        "name": "Tasto serratura",
         "state_attributes": {
           "event_type": {
             "state": {
-              "pressed": "Premuta"
+              "pressed": "Sblocco",
+              "lock": "Blocco"
             }
           }
         }
