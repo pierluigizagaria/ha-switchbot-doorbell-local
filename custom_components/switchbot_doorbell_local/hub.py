@@ -22,6 +22,7 @@ from .const import (
     CONF_REPEATER_MAC,
     CONF_TALK_VOLUME,
     CONF_UNLOCK_KEY,
+    CONF_UNLOCK_LOCK_KEY,
     CONF_UNLOCK_LOCK_MAC,
     DEFAULT_MONITOR_TIMEOUT,
     DEFAULT_TALK_VOLUME,
@@ -35,12 +36,15 @@ from .const import (
 from .protocol.blekey import bind_lock, fetch_repeater_info
 from .protocol.bridge import DoorbellBridge
 from .protocol.client import DoorbellState
+from .protocol.lockemu import KIND_IV, KIND_UNLOCK, LockEmulator
 
 _LOGGER = logging.getLogger(__name__)
 
 SNAPSHOT_DELAY = 2.0
 BIND_RETRY = 60.0
 BIND_ATTEMPTS = 10
+# Like the lock's auto-lock: report it locked again after an unlock.
+RELOCK_DELAY = 5.0
 
 
 class DoorbellHub:
@@ -54,6 +58,8 @@ class DoorbellHub:
         self.last_image: bytes | None = None
         self.options = dict(entry.options)
         self._bind_task: asyncio.Task | None = None
+        self._peripheral = None
+        self._emulator: LockEmulator | None = None
         self._snapshot_task: asyncio.Task | None = None
         self._warning_id = f"{DOMAIN}_battery_{entry.entry_id}"
         self._warning_active = False
@@ -90,19 +96,26 @@ class DoorbellHub:
         if session is not None:
             self._key = session[0]
         await self.bridge.start(session)
-        if self.unlock_key and not self.entry.data.get(CONF_UNLOCK_LOCK_MAC):
+        if self.unlock_key:
             self._bind_task = self.hass.async_create_background_task(
-                self._bind_unlock_key(), "switchbot_doorbell_local unlock key binding"
+                self._setup_unlock_key(), "switchbot_doorbell_local unlock key"
             )
-        elif not self.unlock_key and CONF_UNLOCK_LOCK_MAC in self.entry.data:
-            # Forget the address: switching the option on again binds afresh.
-            data = {k: v for k, v in self.entry.data.items() if k != CONF_UNLOCK_LOCK_MAC}
+        elif CONF_UNLOCK_LOCK_MAC in self.entry.data or CONF_UNLOCK_LOCK_KEY in self.entry.data:
+            # Forget the binding: switching the option on again binds afresh.
+            data = {
+                k: v
+                for k, v in self.entry.data.items()
+                if k not in (CONF_UNLOCK_LOCK_MAC, CONF_UNLOCK_LOCK_KEY)
+            }
             self.hass.config_entries.async_update_entry(self.entry, data=data)
 
     async def async_stop(self) -> None:
         if self._bind_task:
             self._bind_task.cancel()
             await asyncio.gather(self._bind_task, return_exceptions=True)
+        if self._peripheral is not None:
+            await self._peripheral.stop()
+            self._peripheral = None
         if self._snapshot_task:
             self._snapshot_task.cancel()
             await asyncio.gather(self._snapshot_task, return_exceptions=True)
@@ -113,10 +126,61 @@ class DoorbellHub:
         """Held while the integration talks to the monitor over Bluetooth."""
         return self._key_lock
 
-    async def _bind_unlock_key(self) -> None:
-        """Bind the monitor's unlock key to an address where no lock exists."""
-        # SwitchBot's address prefix, random rest: nothing answers at this address.
-        mac = bytes.fromhex("B0E9FE") + secrets.token_bytes(3)
+    async def _setup_unlock_key(self) -> None:
+        """Make the monitor's unlock key report to Home Assistant.
+
+        Preferred: this host's Bluetooth adapter poses as the lock, so the monitor
+        connects here at once and shows a successful unlock. Otherwise the key is
+        bound to an address where no lock exists, and the press is only known
+        when the monitor gives up (about 10 seconds).
+        """
+        data = self.entry.data
+        stored_key = data.get(CONF_UNLOCK_LOCK_KEY)
+        key = bytes.fromhex(stored_key) if stored_key else secrets.token_bytes(16)
+        try:
+            from .peripheral import LockPeripheral
+
+            emulator = LockEmulator(key, self._on_lock_command)
+            self._peripheral = LockPeripheral(emulator)
+            address = await self._peripheral.start()
+            self._emulator = emulator
+        except asyncio.CancelledError:
+            raise
+        except Exception as err:  # noqa: BLE001
+            self._peripheral = None
+            _LOGGER.warning(
+                "This host's Bluetooth adapter cannot pose as the monitor's lock (%s); "
+                "the unlock key is reported about 10 seconds after a press",
+                err,
+            )
+            if not data.get(CONF_UNLOCK_LOCK_MAC):
+                # SwitchBot's address prefix, random rest: nothing answers there.
+                await self._bind_unlock_key(bytes.fromhex("B0E9FE") + secrets.token_bytes(3), key)
+            return
+        if data.get(CONF_UNLOCK_LOCK_MAC) == address and stored_key:
+            return
+        await self._bind_unlock_key(bytes.fromhex(address.replace(":", "")), key)
+
+    @callback
+    def _on_lock_command(self, kind: str, plaintext: bytes) -> None:
+        """A command from the monitor's Bluetooth chip to the lock we pose as."""
+        _LOGGER.debug("Lock command from the monitor: %s %s", kind, plaintext.hex() if kind != KIND_IV else "")
+        if kind == KIND_UNLOCK:
+            self.bridge.client.report_unlock_key()
+            self.hass.loop.call_later(RELOCK_DELAY, self._relock)
+
+    @callback
+    def _relock(self) -> None:
+        if self._emulator is not None:
+            self._emulator.locked = True
+
+    @property
+    def lock_commands(self) -> int | None:
+        """Commands from the monitor to this host posing as its lock (None: not posing)."""
+        return self._emulator.commands if self._emulator is not None else None
+
+    async def _bind_unlock_key(self, mac: bytes, key: bytes) -> None:
+        """Bind the monitor's unlock key to ``mac`` with the shared ``key``."""
         for attempt in range(1, BIND_ATTEMPTS + 1):
             try:
                 ble_device = bluetooth.async_ble_device_from_address(
@@ -131,7 +195,7 @@ class DoorbellHub:
                         self.entry.data[CONF_KEY_ID],
                         self.entry.data[CONF_ENCRYPTION_KEY],
                         mac,
-                        secrets.token_bytes(16),
+                        key,
                     )
             except asyncio.CancelledError:
                 raise
@@ -143,9 +207,10 @@ class DoorbellHub:
                 await asyncio.sleep(BIND_RETRY)
                 continue
             address = ":".join(f"{b:02X}" for b in mac)
-            _LOGGER.info("Monitor's unlock key bound to %s (slot %02x), where no lock exists", address, slot)
+            _LOGGER.info("Monitor's unlock key bound to %s (slot %02x)", address, slot)
             self.hass.config_entries.async_update_entry(
-                self.entry, data={**self.entry.data, CONF_UNLOCK_LOCK_MAC: address}
+                self.entry,
+                data={**self.entry.data, CONF_UNLOCK_LOCK_MAC: address, CONF_UNLOCK_LOCK_KEY: key.hex()},
             )
             # A screen that showed "lock abnormal" takes the key back at once.
             self.bridge.client.send_lock_ok()

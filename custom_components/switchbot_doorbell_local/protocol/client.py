@@ -32,7 +32,8 @@ CHANNEL_SD = 1
 CHANNEL_DATA = 2
 # Re-send "lock OK" now and then in case the screen lost it (monitor restart).
 LOCK_HOLD_REFRESH = 600.0
-UNLOCK_KEY_DEBOUNCE = 3.0
+# The slow report (lock abnormal) follows a fast one by about 10 seconds.
+UNLOCK_KEY_DEBOUNCE = 15.0
 RX_TIMEOUT = 12.0
 KEYFRAME_FAILURE_LIMIT = 3
 MEDIA_RECOVERY_COOLDOWN = 300.0
@@ -443,13 +444,16 @@ class RepeaterClient:
                 # lock that report is "abnormal": it is the press of the screen's key.
                 if self.state.lock_state == appmsg.SCREEN_LOCK_ABNORMAL:
                     self._unlock_key()
-                if self.state.lock_state != appmsg.SCREEN_LOCK_LOCKED:
                     self.send_lock_ok()
         elif m.topic == "media/stream" and data.get("type") == "pushplay":
             self.state.streaming = True
             changed = True
         if changed:
             self._emit_state()
+
+    def report_unlock_key(self) -> None:
+        """The key was pressed, as seen by the lock the monitor talks to."""
+        self._unlock_key()
 
     def _unlock_key(self) -> None:
         now = time.monotonic()

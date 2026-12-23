@@ -130,7 +130,7 @@ def test_unlock_key_press_reported_and_lock_held(monkeypatch):
     client._handle_module(abnormal)
     assert presses == [1]
     # A later press is a new event.
-    client._last_unlock_key -= 10
+    client._last_unlock_key -= 20
     client._handle_module(abnormal)
     assert presses == [1, 1]
     # Our own "locked" coming back does not trigger anything.

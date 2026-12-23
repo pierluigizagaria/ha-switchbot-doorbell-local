@@ -1,0 +1,219 @@
+"""Home Assistant's own Bluetooth adapter posing as a SwitchBot lock (BlueZ).
+
+Registers, over D-Bus, a GATT application with the SwitchBot service and a
+connectable advertisement shaped like a SwitchBot lock's, on the adapter's
+public address. The monitor's unlock key is then bound to that address, so the
+monitor's Bluetooth chip connects here when the key is pressed.
+
+Linux / BlueZ only. No postponed annotations here: dbus-fast reads the D-Bus
+signatures from them.
+"""
+
+import logging
+
+from dbus_fast import BusType, Message, MessageType, Variant
+from dbus_fast.aio import MessageBus
+from dbus_fast.service import PropertyAccess, ServiceInterface, dbus_property, method
+
+from .protocol.lockemu import LockEmulator
+
+_LOGGER = logging.getLogger(__name__)
+
+BLUEZ = "org.bluez"
+SERVICE_UUID = "cba20d00-224d-11e6-9fb8-0002a5d5c51b"
+RX_UUID = "cba20002-224d-11e6-9fb8-0002a5d5c51b"
+TX_UUID = "cba20003-224d-11e6-9fb8-0002a5d5c51b"
+FD3D_UUID = "0000fd3d-0000-1000-8000-00805f9b34fb"
+SWITCHBOT_COMPANY_ID = 0x0969
+# A SwitchBot Lock Ultra's advertisement, after its address.
+LOCK_MFR_TAIL = bytes.fromhex("23b200260000")
+LOCK_SERVICE_DATA = bytes.fromhex("0080260010a5b8")
+
+ROOT = "/io/github/switchbot_doorbell_local"
+APP_PATH = ROOT + "/lock"
+SERVICE_PATH = APP_PATH + "/service0"
+RX_PATH = SERVICE_PATH + "/char0"
+TX_PATH = SERVICE_PATH + "/char1"
+ADV_PATH = ROOT + "/advertisement0"
+
+
+class PeripheralError(Exception):
+    """The adapter could not act as a lock."""
+
+
+class _Service(ServiceInterface):
+    def __init__(self) -> None:
+        super().__init__("org.bluez.GattService1")
+
+    @dbus_property(access=PropertyAccess.READ)
+    def UUID(self) -> "s":  # noqa: N802
+        return SERVICE_UUID
+
+    @dbus_property(access=PropertyAccess.READ)
+    def Primary(self) -> "b":  # noqa: N802
+        return True
+
+
+class _Characteristic(ServiceInterface):
+    def __init__(self, uuid: str, flags: list, on_write=None) -> None:
+        super().__init__("org.bluez.GattCharacteristic1")
+        self._uuid = uuid
+        self._flags = flags
+        self._on_write = on_write
+        self._value = b""
+        self.notifying = False
+
+    @dbus_property(access=PropertyAccess.READ)
+    def UUID(self) -> "s":  # noqa: N802
+        return self._uuid
+
+    @dbus_property(access=PropertyAccess.READ)
+    def Service(self) -> "o":  # noqa: N802
+        return SERVICE_PATH
+
+    @dbus_property(access=PropertyAccess.READ)
+    def Flags(self) -> "as":  # noqa: N802
+        return self._flags
+
+    @dbus_property(access=PropertyAccess.READ)
+    def Value(self) -> "ay":  # noqa: N802
+        return self._value
+
+    @method()
+    def ReadValue(self, options: "a{sv}") -> "ay":  # noqa: N802
+        return self._value
+
+    @method()
+    def WriteValue(self, value: "ay", options: "a{sv}"):  # noqa: N802
+        if self._on_write:
+            self._on_write(bytes(value))
+
+    @method()
+    def StartNotify(self):  # noqa: N802
+        self.notifying = True
+
+    @method()
+    def StopNotify(self):  # noqa: N802
+        self.notifying = False
+
+    def notify(self, value: bytes) -> None:
+        self._value = value
+        self.emit_properties_changed({"Value": value})
+
+
+class _Advertisement(ServiceInterface):
+    def __init__(self, address: bytes) -> None:
+        super().__init__("org.bluez.LEAdvertisement1")
+        self._mfr = address + LOCK_MFR_TAIL
+
+    @dbus_property(access=PropertyAccess.READ)
+    def Type(self) -> "s":  # noqa: N802
+        return "peripheral"
+
+    @dbus_property(access=PropertyAccess.READ)
+    def ManufacturerData(self) -> "a{qv}":  # noqa: N802
+        return {SWITCHBOT_COMPANY_ID: Variant("ay", self._mfr)}
+
+    @dbus_property(access=PropertyAccess.READ)
+    def ServiceData(self) -> "a{sv}":  # noqa: N802
+        return {FD3D_UUID: Variant("ay", LOCK_SERVICE_DATA)}
+
+    @method()
+    def Release(self):  # noqa: N802
+        _LOGGER.debug("BlueZ released the lock advertisement")
+
+
+class LockPeripheral:
+    """The adapter, its GATT application and its advertisement."""
+
+    def __init__(self, emulator: LockEmulator, adapter: str | None = None) -> None:
+        self._emulator = emulator
+        self._adapter_name = adapter
+        self._bus: MessageBus | None = None
+        self._adapter_path: str | None = None
+        self.address: str | None = None
+        self._tx = _Characteristic(TX_UUID, ["notify"])
+        self._rx = _Characteristic(RX_UUID, ["write", "write-without-response"], self._on_write)
+
+    def _on_write(self, frame: bytes) -> None:
+        try:
+            reply = self._emulator.handle(frame)
+        except Exception:  # noqa: BLE001
+            _LOGGER.exception("Could not answer the monitor's lock command")
+            return
+        self._tx.notify(reply)
+
+    async def _call(self, path: str, interface: str, member: str, signature: str = "", body=None):
+        assert self._bus is not None
+        reply = await self._bus.call(
+            Message(
+                destination=BLUEZ,
+                path=path,
+                interface=interface,
+                member=member,
+                signature=signature,
+                body=body or [],
+            )
+        )
+        if reply.message_type == MessageType.ERROR:
+            raise PeripheralError(f"{member}: {reply.error_name} {reply.body}")
+        return reply.body
+
+    async def start(self) -> str:
+        """Advertise as a lock; return the adapter's public address."""
+        self._bus = await MessageBus(bus_type=BusType.SYSTEM).connect()
+        objects = (await self._call("/", "org.freedesktop.DBus.ObjectManager", "GetManagedObjects"))[0]
+        for path, interfaces in sorted(objects.items()):
+            adapter = interfaces.get("org.bluez.Adapter1")
+            if adapter is None or "org.bluez.GattManager1" not in interfaces:
+                continue
+            if "org.bluez.LEAdvertisingManager1" not in interfaces:
+                continue
+            if self._adapter_name and not path.endswith("/" + self._adapter_name):
+                continue
+            if adapter.get("AddressType", Variant("s", "public")).value != "public":
+                continue
+            self._adapter_path = path
+            self.address = adapter["Address"].value.upper()
+            break
+        if self._adapter_path is None or self.address is None:
+            await self.stop()
+            raise PeripheralError("no BlueZ adapter with a public address can advertise")
+        address = bytes.fromhex(self.address.replace(":", ""))
+        self._bus.export(SERVICE_PATH, _Service())
+        self._bus.export(RX_PATH, self._rx)
+        self._bus.export(TX_PATH, self._tx)
+        self._bus.export(ADV_PATH, _Advertisement(address))
+        try:
+            await self._call(
+                self._adapter_path, "org.bluez.GattManager1", "RegisterApplication", "oa{sv}", [APP_PATH, {}]
+            )
+            await self._call(
+                self._adapter_path,
+                "org.bluez.LEAdvertisingManager1",
+                "RegisterAdvertisement",
+                "oa{sv}",
+                [ADV_PATH, {}],
+            )
+        except Exception:
+            await self.stop()
+            raise
+        _LOGGER.info("Bluetooth adapter %s advertises as the monitor's lock", self._adapter_path)
+        return self.address
+
+    async def stop(self) -> None:
+        if self._bus is None:
+            return
+        if self._adapter_path:
+            for interface, member, path in (
+                ("org.bluez.LEAdvertisingManager1", "UnregisterAdvertisement", ADV_PATH),
+                ("org.bluez.GattManager1", "UnregisterApplication", APP_PATH),
+            ):
+                try:
+                    await self._call(self._adapter_path, interface, member, "o", [path])
+                except Exception as err:  # noqa: BLE001
+                    _LOGGER.debug("%s: %s", member, err)
+        for path in (ADV_PATH, TX_PATH, RX_PATH, SERVICE_PATH):
+            self._bus.unexport(path)
+        self._bus.disconnect()
+        self._bus = None
