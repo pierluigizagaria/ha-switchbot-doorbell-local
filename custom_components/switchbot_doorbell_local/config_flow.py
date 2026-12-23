@@ -44,6 +44,7 @@ from .const import (
     CONF_REPEATER_MAC,
     CONF_TALK_VOLUME,
     CONF_UNLOCK_KEY,
+    CONF_UNLOCK_LOCK_MAC,
     DEFAULT_MONITOR_TIMEOUT,
     DEFAULT_TALK_VOLUME,
     DOMAIN,
@@ -335,14 +336,43 @@ class DoorbellConfigFlow(AbstractOAuth2FlowHandler, domain=DOMAIN):
 
 
 class DoorbellOptionsFlow(OptionsFlow):
+    async def _bind_phantom_lock(self) -> str:
+        """Bind the monitor to a lock address where no lock exists; return that address."""
+        from .protocol.blekey import bind_lock
+
+        data = self.config_entry.data
+        ble_device = bluetooth.async_ble_device_from_address(
+            self.hass, data[CONF_BLE_ADDRESS], connectable=True
+        )
+        if ble_device is None:
+            raise OSError("monitor not reachable over Bluetooth")
+        # SwitchBot's address prefix, random rest: nothing answers at this address.
+        mac = bytes.fromhex("B0E9FE") + secrets.token_bytes(3)
+        await bind_lock(ble_device, data[CONF_KEY_ID], data[CONF_ENCRYPTION_KEY], mac, secrets.token_bytes(16))
+        return ":".join(f"{b:02X}" for b in mac)
+
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        errors: dict[str, str] = {}
         if user_input is not None:
-            return self.async_create_entry(data={
+            options = {
                 CONF_TALK_VOLUME: int(user_input[CONF_TALK_VOLUME]),
                 CONF_AUTO_MONITOR: user_input[CONF_AUTO_MONITOR],
                 CONF_MONITOR_TIMEOUT: int(user_input[CONF_MONITOR_TIMEOUT]),
                 CONF_UNLOCK_KEY: user_input[CONF_UNLOCK_KEY],
-            })
+            }
+            lock_mac = self.config_entry.options.get(CONF_UNLOCK_LOCK_MAC)
+            if user_input[CONF_UNLOCK_KEY] and not lock_mac:
+                try:
+                    lock_mac = await self._bind_phantom_lock()
+                except Exception as err:  # noqa: BLE001
+                    _LOGGER.warning("Could not bind the monitor's unlock key: %s", err)
+                    errors["base"] = "bind_failed"
+            if not errors:
+                if lock_mac and user_input[CONF_UNLOCK_KEY]:
+                    # Switching the option off forgets the address, so switching it on
+                    # again binds afresh (the user may have bound a real lock meanwhile).
+                    options[CONF_UNLOCK_LOCK_MAC] = lock_mac
+                return self.async_create_entry(data=options)
         return self.async_show_form(
             step_id="init",
             data_schema=vol.Schema(
@@ -363,4 +393,5 @@ class DoorbellOptionsFlow(OptionsFlow):
                     ): BooleanSelector(),
                 }
             ),
+            errors=errors,
         )

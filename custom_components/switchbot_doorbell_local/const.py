@@ -12,6 +12,7 @@ CONF_TALK_VOLUME = "talk_volume"
 CONF_MONITOR_TIMEOUT = "monitor_timeout"
 CONF_AUTO_MONITOR = "auto_monitor"
 CONF_UNLOCK_KEY = "unlock_key"
+CONF_UNLOCK_LOCK_MAC = "unlock_lock_mac"
 
 DEFAULT_TALK_VOLUME = 5
 DEFAULT_MONITOR_TIMEOUT = 120

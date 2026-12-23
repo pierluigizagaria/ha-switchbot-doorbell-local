@@ -10,7 +10,7 @@ import pytest
 
 from protocol import appmsg, bridge, g711, handshake
 from protocol.appmsg import Module, MsgType
-from protocol.blekey import parse_tlv
+from protocol.blekey import bind_lock_steps, parse_tlv
 from protocol.client import RepeaterClient, mac_id
 from protocol.kcp import CMD_ACK, CMD_PUSH, HEADER, KcpSession
 from protocol.rtsp import RtspServer, h264_payloads, split_annexb
@@ -321,3 +321,15 @@ async def test_rtsp_backchannel_flow():
     assert received == [b"\xff" * 160]
     writer.close()
     await srv.stop()
+
+
+def test_bind_lock_steps_match_app_capture():
+    key = bytes(range(16))
+    steps = bind_lock_steps(0x15, bytes.fromhex("b0e9fe000001"), key)
+    assert [s.hex() for s in steps] == [
+        "0f20031565",
+        "0f20041500" + key[:8].hex(),
+        "0f20041501" + key[8:].hex(),
+        "0f6e01010315b0e9fe000001",
+    ]
+

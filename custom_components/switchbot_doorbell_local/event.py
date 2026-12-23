@@ -1,4 +1,4 @@
-"""Doorbell press as an event entity (what Doorbell Companion looks for)."""
+"""Doorbell ring and the monitor's unlock key as event entities."""
 
 from __future__ import annotations
 

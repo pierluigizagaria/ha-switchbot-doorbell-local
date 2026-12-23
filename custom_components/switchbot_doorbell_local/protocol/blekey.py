@@ -144,3 +144,52 @@ async def fetch_repeater_info(
         return RepeaterInfo(fields[2].decode("ascii", "replace"), fields[3].decode("latin-1"))
     finally:
         await client.disconnect()
+
+
+DEFAULT_LOCK_SLOT = 0x15
+
+
+def bind_lock_steps(slot: int, lock_mac: bytes, lock_key: bytes) -> list[bytes]:
+    """The SwitchBot app's commands that bind a lock to the monitor (captured)."""
+    return [
+        bytes([0x0F, 0x20, 0x03, slot, 0x65]),
+        bytes([0x0F, 0x20, 0x04, slot, 0x00]) + lock_key[:8],
+        bytes([0x0F, 0x20, 0x04, slot, 0x01]) + lock_key[8:],
+        bytes([0x0F, 0x6E, 0x01, 0x01, 0x03, slot]) + lock_mac,
+    ]
+
+
+async def bind_lock(
+    ble_device: BLEDevice, key_id: str, encryption_key: str, lock_mac: bytes, lock_key: bytes
+) -> int:
+    """Bind the monitor's unlock key to ``lock_mac``, the way the SwitchBot app does.
+
+    ``0f 6f 01 03 03`` reads the current binding (``03 <bound> <slot>``); the slot
+    is reused. ``0f 20 03 <slot> 65`` and two ``0f 20 04 <slot> 00|01 <8 bytes>``
+    store the 16-byte key shared with the lock, ``0f 6e 01 01 03 <slot> <mac>``
+    binds the lock. This replaces any lock bound to the monitor.
+    """
+    from bleak_retry_connector import BleakClientWithServiceCache, establish_connection
+
+    if len(lock_mac) != 6 or len(lock_key) != 16:
+        raise ValueError("lock MAC must be 6 bytes and the key 16")
+    client = await establish_connection(
+        BleakClientWithServiceCache, ble_device, ble_device.name or ble_device.address
+    )
+    try:
+        chan = _Channel(client, int(key_id, 16), bytes.fromhex(encryption_key))
+        await chan.start()
+        current = await chan.command(bytes.fromhex("0f6f010303"))
+        slot = DEFAULT_LOCK_SLOT
+        if len(current) >= 4 and current[0] == 1 and current[1] == 3 and current[2]:
+            slot = current[3]
+        for step in bind_lock_steps(slot, lock_mac, lock_key):
+            status = await chan.command(step)
+            if not status or status[0] != 1:
+                raise BleKeyError(
+                    "monitor refused %s (status %s)" % (step[:2].hex(), status[:1].hex() if status else None)
+                )
+        return slot
+    finally:
+        await client.disconnect()
+

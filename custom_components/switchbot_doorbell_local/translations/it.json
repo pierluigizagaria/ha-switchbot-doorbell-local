@@ -84,10 +84,13 @@
           "talk_volume": "Volume della voce al campanello (1-10)",
           "auto_monitor": "Sveglia il campanello aprendo la diretta",
           "monitor_timeout": "Limite di durata della diretta",
-          "unlock_key": "Chiave di sblocco senza serratura (monitor legato a una serratura inesistente)"
+          "unlock_key": "Chiave di sblocco senza serratura (lega il monitor a un indirizzo senza serratura)"
         },
-        "description": "La diretta WebRTC può svegliare il campanello. Disattiva il risveglio automatico se usi una dashboard sempre aperta. Puoi comunque rispondere da Doorbell Companion. Con l'opzione chiave di sblocco, Home Assistant mantiene la serratura del monitor come chiusa, così la chiave resta utilizzabile, e segnala ogni pressione come evento (sul monitor compare comunque \"sblocco fallito\")."
+        "description": "La diretta WebRTC può svegliare il campanello. Disattiva il risveglio automatico se usi una dashboard sempre aperta. Puoi comunque rispondere da Doorbell Companion. Con l'opzione chiave di sblocco, Home Assistant lega il monitor via Bluetooth a un indirizzo dove non c'è nessuna serratura, sostituendo quella eventualmente legata, la mantiene indicata come chiusa così la chiave resta utilizzabile, e segnala ogni pressione come evento. Sul monitor compare comunque \"sblocco fallito\"."
       }
+    },
+    "error": {
+      "bind_failed": "Impossibile legare il monitor via Bluetooth. Verifica che il monitor sia raggiungibile da un adattatore o proxy Bluetooth di Home Assistant e riprova."
     }
   },
   "entity": {

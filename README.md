@@ -14,9 +14,10 @@ hardware: only Home Assistant's Bluetooth (adapter or ESPHome proxy) and Wi‑Fi
 
 This is an experimental integration. The bridge has been tested with one real kit
 on monitor firmware 2.02.033. Other firmware versions need field testing.
-Full end-to-end testing with [Doorbell Companion](https://github.com/Niek/doorbell-companion)
-is still in progress. For discovery,
-the camera and the doorbell event live on the same device.
+The camera and the doorbell event live on the same device, so apps that pair a
+doorbell event with a camera can find them. To get calls and talk from your
+phone, we recommend [Doorbell Companion](https://github.com/Niek/doorbell-companion),
+a separate project that works with this integration.
 
 > Unofficial project, not affiliated with or endorsed by SwitchBot / Wonderlabs.
 > It talks to your own device on your own network.
@@ -27,7 +28,7 @@ the camera and the doorbell event live on the same device.
 doorbell ──Wi‑Fi──> indoor monitor (master) ──KCP/UDP 43210──> Home Assistant (secondary)
                                                                   │
                                     local RTSP + ONVIF backchannel ▼
-                                    go2rtc ──WebRTC──> HA frontend / Doorbell Companion
+                                    go2rtc ──WebRTC──> HA frontend and apps
 ```
 
 1. Over Bluetooth, using the monitor's encrypted SwitchBot BLE channel, the integration asks
@@ -80,7 +81,7 @@ The protocol is documented in [docs/PROTOCOL.md](docs/PROTOCOL.md).
    saves the BLE key in the config entry, so keep backups private. The integration
    does not save account credentials or OAuth tokens.
 
-Doorbell Companion signs in to Home Assistant separately. SwitchBot authorization
+If you use Doorbell Companion, it signs in to Home Assistant separately. SwitchBot authorization
 does not restrict Doorbell Companion's Home Assistant permissions.
 
 For the first test, check **Connected to monitor**, press the doorbell, and verify
@@ -89,7 +90,7 @@ the call, listen, and test the microphone while the indoor monitor is idle.
 
 ## Live view and calls
 
-Open the camera in Home Assistant or use **View live** in Doorbell Companion.
+Open the camera in Home Assistant, or use **View live** if you use Doorbell Companion.
 With automatic wake enabled, each WebRTC session and active HA HLS player
 keeps video running independently of the call and microphone. If you open
 the camera during a ring, you can keep watching after the indoor monitor
@@ -102,7 +103,7 @@ a lingering go2rtc source alone do not request wake-up. A live dashboard can
 open a player automatically. Disable automatic wake in the integration options
 if your dashboard is always open.
 
-The [Doorbell Companion automation](https://github.com/Niek/doorbell-companion/blob/main/app/assets/doorbell_automation.json)
+With Doorbell Companion, its [automation](https://github.com/Niek/doorbell-companion/blob/main/app/assets/doorbell_automation.json)
 announces a ring and reports when a call is answered or the last participant leaves.
 An open preview counts as a video session. You can watch while the phone
 rings without answering or speaking. Companion can open a preview in the
@@ -138,12 +139,10 @@ The indoor monitor shows its unlock key only when a SwitchBot lock is bound to
 it. If you bind the monitor to a lock address where no lock exists, the key can
 drive something else, for example a gate, through Home Assistant:
 
-1. Bind the monitor to a lock address with no lock behind it. The integration
-   does not do this step yet.
-2. Enable **Unlock key without a lock** in the integration options.
-
-Home Assistant then keeps the monitor's lock shown as locked, so the key stays
-usable. Each press fires the **Unlock key** event (`pressed`) and the bus event
+Enable **Unlock key without a lock** in the integration options. Over
+Bluetooth, Home Assistant binds the monitor to an address where no lock exists,
+replacing any lock bound to it. It then keeps that lock shown as locked, so the
+key stays usable. Each press fires the **Unlock key** event (`pressed`) and the bus event
 `switchbot_doorbell_local_unlock_key`. The monitor still shows "unlock failed",
 because no lock answers. A press reaches Home Assistant when the monitor's
 Bluetooth chip gives up, a few seconds after the press.
@@ -168,7 +167,8 @@ reopen the camera after recovery.
 ## Limitations
 
 - With **Unlock key without a lock**, the monitor still shows "unlock failed"
-  after each press. Do not enable it if a real lock is bound to the monitor.
+  after each press. Enabling it unbinds any real lock from the monitor: bind
+  the lock again from the SwitchBot app if you turn the option off.
 - Only one monitor can hold the conversation: if you answer on the physical monitor,
   Home Assistant cannot talk until it is released (and vice versa).
 - The indoor display can warn about a disconnected secondary even when HA receives
