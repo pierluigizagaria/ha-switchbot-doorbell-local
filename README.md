@@ -126,9 +126,9 @@ entities keep their IDs.
 | Entity | Notes |
 |---|---|
 | `camera.*` | live view and cached ring snapshot |
-| `event.*` | `ring`; `pressed` for the unlock key (only with the unlock key option) |
+| `event.*` | **Doorbell** (`ring`); **Unlock key** (`pressed`, with the unlock key option) |
 | `binary_sensor.*` | connected, live stream, call answered, talking from Home Assistant, motion, person |
-| `sensor.*` | battery, Wi‑Fi signal, lock state (last two disabled by default) |
+| `sensor.*` | battery, Wi‑Fi signal (disabled by default) |
 
 The bus event `switchbot_doorbell_local_ring` includes the config entry ID and,
 once registered, the Home Assistant device ID.
@@ -139,9 +139,10 @@ The indoor monitor shows its unlock key only when a SwitchBot lock is bound to
 it. If you bind the monitor to a lock address where no lock exists, the key can
 drive something else, for example a gate, through Home Assistant:
 
-Enable **Unlock key without a lock** in the integration options. Over
-Bluetooth, Home Assistant binds the monitor to an address where no lock exists,
-replacing any lock bound to it. It then keeps that lock shown as locked, so the
+Enable **Unlock key without a lock** in the integration options. When the
+integration reloads, Home Assistant binds the monitor over Bluetooth to an
+address where no lock exists, replacing any lock bound to it. It retries every
+minute if the monitor is busy or out of range. It then keeps that lock shown as locked, so the
 key stays usable. Each press fires the **Unlock key** event (`pressed`) and the bus event
 `switchbot_doorbell_local_unlock_key`. The monitor still shows "unlock failed",
 because no lock answers. A press reaches Home Assistant when the monitor's

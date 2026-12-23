@@ -1,4 +1,4 @@
-"""Sensors from ``main/displayParams`` and ``main/hubLockState``."""
+"""Sensors from ``main/displayParams``."""
 
 from __future__ import annotations
 
@@ -39,12 +39,6 @@ DESCRIPTIONS = (
         state_class=SensorStateClass.MEASUREMENT,
         entity_registry_enabled_default=False,
         value=lambda s: s.wifi_signal,
-    ),
-    DoorbellSensorDescription(
-        key="lock_state",
-        entity_category=EntityCategory.DIAGNOSTIC,
-        entity_registry_enabled_default=False,
-        value=lambda s: s.lock_state,
     ),
 )
 

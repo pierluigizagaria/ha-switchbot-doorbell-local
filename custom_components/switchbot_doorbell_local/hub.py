@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import secrets
 
 from homeassistant.components import bluetooth, persistent_notification
 from homeassistant.config_entries import ConfigEntry
@@ -21,6 +22,7 @@ from .const import (
     CONF_REPEATER_MAC,
     CONF_TALK_VOLUME,
     CONF_UNLOCK_KEY,
+    CONF_UNLOCK_LOCK_MAC,
     DEFAULT_MONITOR_TIMEOUT,
     DEFAULT_TALK_VOLUME,
     DOMAIN,
@@ -30,13 +32,15 @@ from .const import (
     signal_state,
     signal_unlock_key,
 )
-from .protocol.blekey import fetch_repeater_info
+from .protocol.blekey import bind_lock, fetch_repeater_info
 from .protocol.bridge import DoorbellBridge
 from .protocol.client import DoorbellState
 
 _LOGGER = logging.getLogger(__name__)
 
 SNAPSHOT_DELAY = 2.0
+BIND_RETRY = 60.0
+BIND_ATTEMPTS = 10
 
 
 class DoorbellHub:
@@ -48,6 +52,8 @@ class DoorbellHub:
         self._key: str | None = None
         self._key_lock = asyncio.Lock()
         self.last_image: bytes | None = None
+        self.options = dict(entry.options)
+        self._bind_task: asyncio.Task | None = None
         self._snapshot_task: asyncio.Task | None = None
         self._warning_id = f"{DOMAIN}_battery_{entry.entry_id}"
         self._warning_active = False
@@ -84,12 +90,67 @@ class DoorbellHub:
         if session is not None:
             self._key = session[0]
         await self.bridge.start(session)
+        if self.unlock_key and not self.entry.data.get(CONF_UNLOCK_LOCK_MAC):
+            self._bind_task = self.hass.async_create_background_task(
+                self._bind_unlock_key(), "switchbot_doorbell_local unlock key binding"
+            )
+        elif not self.unlock_key and CONF_UNLOCK_LOCK_MAC in self.entry.data:
+            # Forget the address: switching the option on again binds afresh.
+            data = {k: v for k, v in self.entry.data.items() if k != CONF_UNLOCK_LOCK_MAC}
+            self.hass.config_entries.async_update_entry(self.entry, data=data)
 
     async def async_stop(self) -> None:
+        if self._bind_task:
+            self._bind_task.cancel()
+            await asyncio.gather(self._bind_task, return_exceptions=True)
         if self._snapshot_task:
             self._snapshot_task.cancel()
             await asyncio.gather(self._snapshot_task, return_exceptions=True)
         await self.bridge.stop()
+
+    @property
+    def ble_lock(self) -> asyncio.Lock:
+        """Held while the integration talks to the monitor over Bluetooth."""
+        return self._key_lock
+
+    async def _bind_unlock_key(self) -> None:
+        """Bind the monitor's unlock key to an address where no lock exists."""
+        # SwitchBot's address prefix, random rest: nothing answers at this address.
+        mac = bytes.fromhex("B0E9FE") + secrets.token_bytes(3)
+        for attempt in range(1, BIND_ATTEMPTS + 1):
+            try:
+                ble_device = bluetooth.async_ble_device_from_address(
+                    self.hass, self.ble_address, connectable=True
+                )
+                if ble_device is None:
+                    raise OSError("monitor not reachable by any Bluetooth adapter or proxy")
+                # BlueZ refuses a second connection while the key request is running.
+                async with self._key_lock:
+                    slot = await bind_lock(
+                        ble_device,
+                        self.entry.data[CONF_KEY_ID],
+                        self.entry.data[CONF_ENCRYPTION_KEY],
+                        mac,
+                        secrets.token_bytes(16),
+                    )
+            except asyncio.CancelledError:
+                raise
+            except Exception as err:  # noqa: BLE001
+                _LOGGER.warning(
+                    "Could not bind the monitor's unlock key (attempt %d/%d): %s",
+                    attempt, BIND_ATTEMPTS, err,
+                )
+                await asyncio.sleep(BIND_RETRY)
+                continue
+            address = ":".join(f"{b:02X}" for b in mac)
+            _LOGGER.info("Monitor's unlock key bound to %s (slot %02x), where no lock exists", address, slot)
+            self.hass.config_entries.async_update_entry(
+                self.entry, data={**self.entry.data, CONF_UNLOCK_LOCK_MAC: address}
+            )
+            # A screen that showed "lock abnormal" takes the key back at once.
+            self.bridge.client.send_lock_ok()
+            return
+        _LOGGER.error("Gave up binding the monitor's unlock key; reload the integration to retry")
 
     async def _key_provider(self, force: bool) -> str:
         """Secondary key: cached, or requested from the monitor over Bluetooth."""

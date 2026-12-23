@@ -32,6 +32,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: DoorbellConfigEntry) -> 
     old_id = registry.async_get_entity_id(Platform.SWITCH, DOMAIN, f"{hub.ble_address}_monitor")
     if old_id and (old := registry.async_get(old_id)) and old.config_entry_id == entry.entry_id:
         registry.async_remove(old_id)
+    # The raw lock state sensor (up to 0.3.6) is now only in diagnostics.
+    old_id = registry.async_get_entity_id(Platform.SENSOR, DOMAIN, f"{hub.ble_address}_lock_state")
+    if old_id and (old := registry.async_get(old_id)) and old.config_entry_id == entry.entry_id:
+        registry.async_remove(old_id)
     entry.async_on_unload(entry.add_update_listener(_reload))
     return True
 
@@ -44,4 +48,6 @@ async def async_unload_entry(hass: HomeAssistant, entry: DoorbellConfigEntry) ->
 
 
 async def _reload(hass: HomeAssistant, entry: DoorbellConfigEntry) -> None:
-    await hass.config_entries.async_reload(entry.entry_id)
+    # Storing the unlock-key binding in entry.data must not restart the session.
+    if dict(entry.options) != entry.runtime_data.options:
+        await hass.config_entries.async_reload(entry.entry_id)

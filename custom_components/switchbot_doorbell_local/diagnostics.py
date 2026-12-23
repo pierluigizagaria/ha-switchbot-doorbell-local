@@ -45,5 +45,6 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: Doorbel
             "mic_packets": bridge.mic_packets,
             "talk_requests": client.talk_requests,
             "talk_packets_sent": client.audio_sent,
+            "unlock_key_presses": client.unlock_key_presses,
         },
     }

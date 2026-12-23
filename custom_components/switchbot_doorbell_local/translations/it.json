@@ -88,9 +88,6 @@
         },
         "description": "La diretta WebRTC può svegliare il campanello. Disattiva il risveglio automatico se usi una dashboard sempre aperta. Puoi comunque rispondere da Doorbell Companion. Con l'opzione chiave di sblocco, Home Assistant lega il monitor via Bluetooth a un indirizzo dove non c'è nessuna serratura, sostituendo quella eventualmente legata, la mantiene indicata come chiusa così la chiave resta utilizzabile, e segnala ogni pressione come evento. Sul monitor compare comunque \"sblocco fallito\"."
       }
-    },
-    "error": {
-      "bind_failed": "Impossibile legare il monitor via Bluetooth. Verifica che il monitor sia raggiungibile da un adattatore o proxy Bluetooth di Home Assistant e riprova."
     }
   },
   "entity": {
@@ -142,9 +139,6 @@
       },
       "wifi_signal": {
         "name": "Segnale Wi-Fi"
-      },
-      "lock_state": {
-        "name": "Stato serratura"
       }
     }
   },
