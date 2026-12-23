@@ -47,6 +47,8 @@ BIND_RETRY = 60.0
 BIND_ATTEMPTS = 10
 # Like the lock's auto-lock: report it locked again after an unlock.
 RELOCK_DELAY = 5.0
+PERIPHERAL_ATTEMPTS = 6
+PERIPHERAL_RETRY = 20.0
 
 
 class DoorbellHub:
@@ -139,16 +141,29 @@ class DoorbellHub:
         data = self.entry.data
         stored_key = data.get(CONF_UNLOCK_LOCK_KEY)
         key = bytes.fromhex(stored_key) if stored_key else secrets.token_bytes(16)
-        try:
-            from .peripheral import LockPeripheral
+        address = err = None
+        for attempt in range(1, PERIPHERAL_ATTEMPTS + 1):
+            try:
+                from .peripheral import LockPeripheral
 
-            emulator = LockEmulator(key, self._on_lock_command)
-            self._peripheral = LockPeripheral(emulator)
-            address = await self._peripheral.start()
-            self._emulator = emulator
-        except asyncio.CancelledError:
-            raise
-        except Exception as err:  # noqa: BLE001
+                emulator = LockEmulator(key, self._on_lock_command)
+                # BlueZ may refuse the short advertising interval, or be busy for a
+                # while after a restart: the last attempts use its default interval.
+                self._peripheral = LockPeripheral(emulator, fast=attempt <= PERIPHERAL_ATTEMPTS // 2)
+                address = await self._peripheral.start()
+                self._emulator = emulator
+                break
+            except asyncio.CancelledError:
+                raise
+            except ImportError as exc:
+                err = exc
+                break
+            except Exception as exc:  # noqa: BLE001
+                err = exc
+                self._peripheral = None
+                _LOGGER.debug("Posing as the lock, attempt %d/%d: %s", attempt, PERIPHERAL_ATTEMPTS, exc)
+                await asyncio.sleep(PERIPHERAL_RETRY)
+        if address is None:
             self._peripheral = None
             _LOGGER.warning(
                 "This host's Bluetooth adapter cannot pose as the monitor's lock (%s); "

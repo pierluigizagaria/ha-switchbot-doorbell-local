@@ -120,6 +120,12 @@ class _Advertisement(ServiceInterface):
     def ServiceData(self) -> "a{sv}":  # noqa: N802
         return {FD3D_UUID: Variant("ay", LOCK_SERVICE_DATA)}
 
+    @method()
+    def Release(self):  # noqa: N802
+        _LOGGER.debug("BlueZ released the lock advertisement")
+
+
+class _FastAdvertisement(_Advertisement):
     # BlueZ otherwise advertises every 1.28 s: the monitor's chip has to see the
     # lock before connecting, so a short interval shortens the unlock. Ignored by
     # a BlueZ without these (experimental before 5.70) properties.
@@ -131,16 +137,13 @@ class _Advertisement(ServiceInterface):
     def MaxInterval(self) -> "u":  # noqa: N802
         return ADV_MAX_INTERVAL_MS
 
-    @method()
-    def Release(self):  # noqa: N802
-        _LOGGER.debug("BlueZ released the lock advertisement")
-
 
 class LockPeripheral:
     """The adapter, its GATT application and its advertisement."""
 
-    def __init__(self, emulator: LockEmulator, adapter: str | None = None) -> None:
+    def __init__(self, emulator: LockEmulator, adapter: str | None = None, fast: bool = True) -> None:
         self._emulator = emulator
+        self._fast = fast
         self._adapter_name = adapter
         self._bus: MessageBus | None = None
         self._adapter_path: str | None = None
@@ -196,7 +199,7 @@ class LockPeripheral:
         self._bus.export(SERVICE_PATH, _Service())
         self._bus.export(RX_PATH, self._rx)
         self._bus.export(TX_PATH, self._tx)
-        self._bus.export(ADV_PATH, _Advertisement(address))
+        self._bus.export(ADV_PATH, (_FastAdvertisement if self._fast else _Advertisement)(address))
         try:
             await self._call(
                 self._adapter_path, "org.bluez.GattManager1", "RegisterApplication", "oa{sv}", [APP_PATH, {}]
