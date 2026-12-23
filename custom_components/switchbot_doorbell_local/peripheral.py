@@ -35,6 +35,8 @@ SERVICE_PATH = APP_PATH + "/service0"
 RX_PATH = SERVICE_PATH + "/char0"
 TX_PATH = SERVICE_PATH + "/char1"
 ADV_PATH = ROOT + "/advertisement0"
+ADV_MIN_INTERVAL_MS = 30
+ADV_MAX_INTERVAL_MS = 60
 
 
 class PeripheralError(Exception):
@@ -117,6 +119,17 @@ class _Advertisement(ServiceInterface):
     @dbus_property(access=PropertyAccess.READ)
     def ServiceData(self) -> "a{sv}":  # noqa: N802
         return {FD3D_UUID: Variant("ay", LOCK_SERVICE_DATA)}
+
+    # BlueZ otherwise advertises every 1.28 s: the monitor's chip has to see the
+    # lock before connecting, so a short interval shortens the unlock. Ignored by
+    # a BlueZ without these (experimental before 5.70) properties.
+    @dbus_property(access=PropertyAccess.READ)
+    def MinInterval(self) -> "u":  # noqa: N802
+        return ADV_MIN_INTERVAL_MS
+
+    @dbus_property(access=PropertyAccess.READ)
+    def MaxInterval(self) -> "u":  # noqa: N802
+        return ADV_MAX_INTERVAL_MS
 
     @method()
     def Release(self):  # noqa: N802
