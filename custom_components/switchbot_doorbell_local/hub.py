@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import secrets
+from datetime import timedelta
 
 from homeassistant.components import bluetooth, persistent_notification
 from homeassistant.config_entries import ConfigEntry
@@ -12,6 +13,7 @@ from homeassistant.const import CONF_HOST
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.dispatcher import async_dispatcher_send
+from homeassistant.helpers.event import async_track_time_interval
 
 from .const import (
     CONF_AUTO_MONITOR,
@@ -50,6 +52,8 @@ RELOCK_DELAY = 5.0
 LOCKOUT_MINUTES = 5
 PERIPHERAL_ATTEMPTS = 6
 PERIPHERAL_RETRY = 20.0
+# Seconds between checks that the lock advertisement is still on.
+WATCHDOG_INTERVAL = 30
 
 
 class DoorbellHub:
@@ -64,6 +68,7 @@ class DoorbellHub:
         self.options = dict(entry.options)
         self._bind_task: asyncio.Task | None = None
         self._peripheral = None
+        self._unsub_watchdog = None
         self._emulator: LockEmulator | None = None
         self._snapshot_task: asyncio.Task | None = None
         self._warning_id = f"{DOMAIN}_battery_{entry.entry_id}"
@@ -118,6 +123,9 @@ class DoorbellHub:
         if self._bind_task:
             self._bind_task.cancel()
             await asyncio.gather(self._bind_task, return_exceptions=True)
+        if self._unsub_watchdog is not None:
+            self._unsub_watchdog()
+            self._unsub_watchdog = None
         if self._peripheral is not None:
             await self._peripheral.stop()
             self._peripheral = None
@@ -163,6 +171,9 @@ class DoorbellHub:
                 # The monitor reaches this lock: a "lock abnormal" report is no
                 # longer a key press (only a failed attempt to reach us).
                 self.bridge.client.abnormal_is_press = False
+                self._unsub_watchdog = async_track_time_interval(
+                    self.hass, self._check_peripheral, timedelta(seconds=WATCHDOG_INTERVAL)
+                )
                 break
             except asyncio.CancelledError:
                 raise
@@ -188,6 +199,17 @@ class DoorbellHub:
         if data.get(CONF_UNLOCK_LOCK_MAC) == address and stored_key:
             return
         await self._bind_unlock_key(bytes.fromhex(address.replace(":", "")), key)
+
+    async def _check_peripheral(self, _now=None) -> None:
+        """Restart the lock advertisement if the adapter dropped it."""
+        peripheral = self._peripheral
+        if peripheral is None or self._key_lock.locked():
+            return
+        try:
+            async with self._key_lock:
+                await peripheral.check()
+        except Exception as exc:  # noqa: BLE001
+            _LOGGER.warning("Cannot advertise as the monitor's lock again: %s", exc)
 
     @callback
     def _on_lock_command(self, kind: str, plaintext: bytes) -> None:

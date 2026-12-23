@@ -10,6 +10,7 @@ signatures from them.
 """
 
 import asyncio
+import time
 import logging
 
 from dbus_fast import BusType, Message, MessageType, Variant
@@ -38,6 +39,10 @@ TX_PATH = SERVICE_PATH + "/char1"
 ADV_PATH = ROOT + "/advertisement0"
 ADV_MIN_INTERVAL_MS = 30
 ADV_MAX_INTERVAL_MS = 60
+
+
+# Seconds between adapter restarts the watchdog may do.
+RESET_INTERVAL = 600.0
 
 
 class PeripheralError(Exception):
@@ -160,6 +165,7 @@ class LockPeripheral:
         self._adapter_path: str | None = None
         self.address: str | None = None
         self._tasks: set = set()
+        self._last_reset: float | None = None
         self._tx = _Characteristic(TX_UUID, ["notify"])
         self._rx = _Characteristic(RX_UUID, ["write", "write-without-response"], self._on_write)
 
@@ -267,6 +273,7 @@ class LockPeripheral:
                         "Bluetooth adapter %s refuses to advertise as the lock; restarting it",
                         self._adapter_path,
                     )
+                    self._last_reset = time.monotonic()
                     await self._set_powered(False)
                     await asyncio.sleep(3)
                     await self._set_powered(True)
@@ -277,6 +284,56 @@ class LockPeripheral:
             raise
         _LOGGER.info("Bluetooth adapter %s advertises as the monitor's lock", self._adapter_path)
         return self.address
+
+    async def check(self) -> bool:
+        """Keep advertising: return False if it had stopped and was restarted.
+
+        The controller can drop the advertising set on its own (another device's
+        link fills its connection slots, then re-enabling it fails) and BlueZ
+        does not tell the application. Re-register it, and restart the adapter
+        if BlueZ still refuses, at most once every RESET_INTERVAL seconds.
+        """
+        if self._bus is None or self._adapter_path is None:
+            return True
+        props = (
+            await self._call(
+                self._adapter_path,
+                "org.freedesktop.DBus.Properties",
+                "GetAll",
+                "s",
+                ["org.bluez.LEAdvertisingManager1"],
+            )
+        )[0]
+        if props.get("ActiveInstances", Variant("y", 0)).value:
+            return True
+        _LOGGER.debug("The lock advertisement on %s stopped; registering it again", self._adapter_path)
+        try:
+            await self._reregister()
+        except PeripheralError:
+            now = time.monotonic()
+            if self._last_reset is not None and now - self._last_reset < RESET_INTERVAL:
+                raise
+            self._last_reset = now
+            _LOGGER.warning(
+                "Bluetooth adapter %s stopped advertising as the lock; restarting it",
+                self._adapter_path,
+            )
+            await self._set_powered(False)
+            await asyncio.sleep(3)
+            await self._set_powered(True)
+            await asyncio.sleep(5)
+            await self._reregister()
+        _LOGGER.info("Bluetooth adapter %s advertises as the monitor's lock again", self._adapter_path)
+        return False
+
+    async def _reregister(self) -> None:
+        try:
+            await self._call(
+                self._adapter_path, "org.bluez.LEAdvertisingManager1", "UnregisterAdvertisement", "o", [ADV_PATH]
+            )
+        except PeripheralError:
+            pass
+        await self._register_advertisement()
 
     async def _set_powered(self, on: bool) -> None:
         await self._call(
