@@ -151,6 +151,15 @@ like a lock that opened, so the monitor shows a successful unlock. A lock
 command from the monitor fires the same event with `lock`. The lock reports
 itself locked again after 5 seconds.
 
+The lock Home Assistant poses as is reachable by anything in Bluetooth range,
+and SwitchBot's lock protocol encrypts commands without authenticating them.
+So only the exact frames the monitor sends are accepted, under the key id and
+IV of a session opened seconds earlier with the shared key; any other frame
+drops the sender's link, and three invalid frames within ten minutes make
+Home Assistant ignore lock commands for five minutes and show a notification.
+If you drive a gate from these events, keep the gate's own safety in mind: the
+monitor's key, and anyone who can use it, opens it.
+
 This needs a local Bluetooth adapter on a Linux host with BlueZ (Home Assistant
 OS, for example) in range of the monitor; ESPHome proxies cannot advertise as a
 lock. Without one, the key is bound to an address where no lock exists: the

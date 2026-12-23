@@ -89,7 +89,8 @@ class _Characteristic(ServiceInterface):
     @method()
     def WriteValue(self, value: "ay", options: "a{sv}"):  # noqa: N802
         if self._on_write:
-            self._on_write(bytes(value))
+            device = options.get("device")
+            self._on_write(bytes(value), device.value if device is not None else None)
 
     @method()
     def StartNotify(self):  # noqa: N802
@@ -158,16 +159,30 @@ class LockPeripheral:
         self._bus: MessageBus | None = None
         self._adapter_path: str | None = None
         self.address: str | None = None
+        self._tasks: set = set()
         self._tx = _Characteristic(TX_UUID, ["notify"])
         self._rx = _Characteristic(RX_UUID, ["write", "write-without-response"], self._on_write)
 
-    def _on_write(self, frame: bytes) -> None:
+    def _on_write(self, frame: bytes, device: str | None) -> None:
         try:
             reply = self._emulator.handle(frame)
         except Exception:  # noqa: BLE001
             _LOGGER.exception("Could not answer the monitor's lock command")
-            return
+            reply, rejected = b"\x01", True
+        else:
+            rejected = self._emulator.last_rejected
         self._tx.notify(reply)
+        if rejected and device:
+            # Whoever sent a frame the monitor never sends: drop the link.
+            task = asyncio.get_running_loop().create_task(self._disconnect(device))
+            self._tasks.add(task)
+            task.add_done_callback(self._tasks.discard)
+
+    async def _disconnect(self, device: str) -> None:
+        try:
+            await self._call(device, "org.bluez.Device1", "Disconnect")
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.debug("Could not drop %s: %s", device, err)
 
     async def _call(self, path: str, interface: str, member: str, signature: str = "", body=None):
         assert self._bus is not None

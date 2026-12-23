@@ -47,5 +47,7 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: Doorbel
             "talk_packets_sent": client.audio_sent,
             "unlock_key_presses": client.unlock_key_presses,
             "lock_commands": hub.lock_commands,
+            "lock_invalid_frames": hub.lock_invalid_frames,
+            "lock_lockouts": hub.lock_lockouts,
         },
     }

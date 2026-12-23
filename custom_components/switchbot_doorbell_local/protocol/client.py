@@ -119,6 +119,8 @@ class RepeaterClient:
         # Keep the master's screen on "locked" so its unlock key stays usable when
         # the monitor is bound to a lock that does not exist (see hold_lock_ok docs).
         self.hold_lock_ok = hold_lock_ok
+        # With no lock answering, the chip's "abnormal" report is the key press.
+        self.abnormal_is_press = True
         self._last_unlock_key = 0.0
         self._next_lock_hold = 0.0
         self.unlock_key_presses = 0
@@ -443,7 +445,8 @@ class RepeaterClient:
                 # The Bluetooth chip reports after every unlock attempt. With no real
                 # lock that report is "abnormal": it is the press of the screen's key.
                 if self.state.lock_state == appmsg.SCREEN_LOCK_ABNORMAL:
-                    self._unlock_key()
+                    if self.abnormal_is_press:
+                        self._unlock_key()
                     self.send_lock_ok()
         elif m.topic == "media/stream" and data.get("type") == "pushplay":
             self.state.streaming = True

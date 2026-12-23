@@ -138,6 +138,15 @@ def test_unlock_key_press_reported_and_lock_held(monkeypatch):
     assert presses == [1, 1] and len(kcp.sent) == 3
 
 
+def test_abnormal_report_is_no_press_when_posing_as_the_lock():
+    presses = []
+    client, kcp = _client_with_data_channel(on_unlock_key=lambda: presses.append(1), hold_lock_ok=True)
+    client.abnormal_is_press = False
+    client._handle_module(appmsg.ModuleMessage(0, 2, "main/hubLockState", {"lockState": 2}, ""))
+    assert presses == []
+    assert [m.data for m in kcp.sent] == [{"lockState": 3}]
+
+
 def test_unlock_key_disabled_leaves_lock_state_alone():
     presses = []
     client, kcp = _client_with_data_channel(on_unlock_key=lambda: presses.append(1))

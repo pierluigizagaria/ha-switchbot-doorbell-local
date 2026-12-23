@@ -165,6 +165,15 @@ command then arrives about 100 ms after the IV request, and the monitor shows a
 successful unlock. Advertising every 30–60 ms instead of BlueZ's 1.28 s lets
 the chip find the lock sooner.
 
+The protocol has no message authentication, and the fake lock is open to
+anything in range. The integration accepts a command only if its header names
+the key id and the first two IV bytes of a session started within 30 seconds
+(at most eight commands each), and only if it decrypts to `0f4e010300000000`
+(lock), `0f4e0103 ?? 80 ?? ??` (unlock) or `0f4f81 ??` (state). Any other frame
+is rejected and its sender disconnected; three rejections within ten minutes
+lock the emulator out for five minutes. While Home Assistant poses as the lock,
+a "lock abnormal" report is not treated as a key press.
+
 The master keeps at most five secondaries (`repeater_add_quadruples`). A
 handshake with a new MAC takes a slot even when it fails. A restart frees the
 slots that never completed a handshake.

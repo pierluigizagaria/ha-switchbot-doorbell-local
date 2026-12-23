@@ -38,7 +38,7 @@ from .const import (
 from .protocol.blekey import bind_lock, fetch_repeater_info
 from .protocol.bridge import DoorbellBridge
 from .protocol.client import DoorbellState
-from .protocol.lockemu import KIND_IV, KIND_LOCK, KIND_UNLOCK, LockEmulator
+from .protocol.lockemu import KIND_INVALID, KIND_IV, KIND_LOCK, KIND_LOCKOUT, KIND_UNLOCK, LockEmulator
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -47,6 +47,7 @@ BIND_RETRY = 60.0
 BIND_ATTEMPTS = 10
 # Like the lock's auto-lock: report it locked again after an unlock.
 RELOCK_DELAY = 5.0
+LOCKOUT_MINUTES = 5
 PERIPHERAL_ATTEMPTS = 6
 PERIPHERAL_RETRY = 20.0
 
@@ -159,6 +160,9 @@ class DoorbellHub:
                 async with self._key_lock:
                     address = await self._peripheral.start()
                 self._emulator = emulator
+                # The monitor reaches this lock: a "lock abnormal" report is no
+                # longer a key press (only a failed attempt to reach us).
+                self.bridge.client.abnormal_is_press = False
                 break
             except asyncio.CancelledError:
                 raise
@@ -188,6 +192,24 @@ class DoorbellHub:
     @callback
     def _on_lock_command(self, kind: str, plaintext: bytes) -> None:
         """A command from the monitor's Bluetooth chip to the lock we pose as."""
+        if kind == KIND_INVALID:
+            _LOGGER.debug("Rejected a frame sent to the lock this host poses as")
+            return
+        if kind == KIND_LOCKOUT:
+            _LOGGER.warning(
+                "Repeated invalid frames were sent to the lock this host poses as; "
+                "ignoring lock commands for %d minutes",
+                LOCKOUT_MINUTES,
+            )
+            persistent_notification.async_create(
+                self.hass,
+                "Something in Bluetooth range sent repeated invalid commands to the lock "
+                f"that Home Assistant poses as for the indoor monitor. Lock and unlock "
+                f"from the monitor are ignored for {LOCKOUT_MINUTES} minutes.",
+                title=self.entry.title,
+                notification_id=f"{DOMAIN}_lock_lockout_{self.entry.entry_id}",
+            )
+            return
         _LOGGER.debug("Lock command from the monitor: %s %s", kind, plaintext.hex() if kind != KIND_IV else "")
         if kind == KIND_UNLOCK:
             self.bridge.client.report_unlock_key()
@@ -199,6 +221,14 @@ class DoorbellHub:
     def _relock(self) -> None:
         if self._emulator is not None:
             self._emulator.locked = True
+
+    @property
+    def lock_invalid_frames(self) -> int | None:
+        return self._emulator.invalid_frames if self._emulator is not None else None
+
+    @property
+    def lock_lockouts(self) -> int | None:
+        return self._emulator.lockouts if self._emulator is not None else None
 
     @property
     def lock_commands(self) -> int | None:
