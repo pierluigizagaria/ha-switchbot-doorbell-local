@@ -20,8 +20,8 @@ DEFAULT_MONITOR_TIMEOUT = 120
 
 EVENT_RING = f"{DOMAIN}_ring"
 EVENT_UNLOCK_KEY = f"{DOMAIN}_unlock_key"
-# Event types of the lock key entity ("pressed" is the unlock key, kept for automations).
-ACTION_UNLOCK = "pressed"
+# Event types of the lock key entity.
+ACTION_UNLOCK = "unlock"
 ACTION_LOCK = "lock"
 
 
