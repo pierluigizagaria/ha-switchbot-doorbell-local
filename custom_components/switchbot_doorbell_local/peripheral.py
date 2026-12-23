@@ -216,6 +216,14 @@ class LockPeripheral:
             and interfaces["org.bluez.Device1"].get("Connected", Variant("b", False)).value
         ]
         _LOGGER.debug("Devices connected to %s: %s", self._adapter_path, connected)
+        manager = objects[self._adapter_path].get("org.bluez.LEAdvertisingManager1", {})
+        adapter_props = objects[self._adapter_path]["org.bluez.Adapter1"]
+        _LOGGER.debug(
+            "Advertising on %s: %s; adapter roles %s",
+            self._adapter_path,
+            {k: v.value for k, v in manager.items()},
+            adapter_props.get("Roles", Variant("as", [])).value,
+        )
         try:
             await self._call(
                 self._adapter_path, "org.bluez.GattManager1", "RegisterApplication", "oa{sv}", [APP_PATH, {}]
