@@ -150,7 +150,10 @@ class DoorbellHub:
                 # BlueZ may refuse the short advertising interval, or be busy for a
                 # while after a restart: the last attempts use its default interval.
                 self._peripheral = LockPeripheral(
-                    emulator, fast=attempt <= PERIPHERAL_ATTEMPTS // 2, monitor_address=self.ble_address
+                    emulator,
+                    fast=attempt <= PERIPHERAL_ATTEMPTS // 2,
+                    monitor_address=self.ble_address,
+                    reset_adapter=attempt == 2,
                 )
                 # Never while a key request holds the monitor's Bluetooth link.
                 async with self._key_lock:

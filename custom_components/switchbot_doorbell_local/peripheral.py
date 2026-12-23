@@ -148,8 +148,10 @@ class LockPeripheral:
         adapter: str | None = None,
         fast: bool = True,
         monitor_address: str | None = None,
+        reset_adapter: bool = False,
     ) -> None:
         self._emulator = emulator
+        self._reset_adapter = reset_adapter
         self._fast = fast
         self._monitor_address = monitor_address
         self._adapter_name = adapter
@@ -234,20 +236,41 @@ class LockPeripheral:
                 # A link the monitor's chip kept open to the previous lock (for
                 # example across a Home Assistant restart) stops the adapter from
                 # advertising: drop it and try again.
-                if not self._monitor_address or self._monitor_address.upper() not in (
-                    a.upper() for a in connected
-                ):
+                if self._monitor_address and self._monitor_address.upper() in (a.upper() for a in connected):
+                    device = self._adapter_path + "/dev_" + self._monitor_address.upper().replace(":", "_")
+                    _LOGGER.debug("Disconnecting the monitor's leftover link %s", device)
+                    await self._call(device, "org.bluez.Device1", "Disconnect")
+                    await asyncio.sleep(2)
+                elif not self._reset_adapter:
                     raise
-                device = self._adapter_path + "/dev_" + self._monitor_address.upper().replace(":", "_")
-                _LOGGER.debug("Disconnecting the monitor's leftover link %s", device)
-                await self._call(device, "org.bluez.Device1", "Disconnect")
-                await asyncio.sleep(2)
+                else:
+                    # The controller can keep a link BlueZ no longer knows about and
+                    # then refuses connectable advertising ("connection limit
+                    # exceeded"). Powering the adapter off and on resets it; Home
+                    # Assistant's other Bluetooth devices reconnect by themselves.
+                    _LOGGER.warning(
+                        "Bluetooth adapter %s refuses to advertise as the lock; restarting it",
+                        self._adapter_path,
+                    )
+                    await self._set_powered(False)
+                    await asyncio.sleep(3)
+                    await self._set_powered(True)
+                    await asyncio.sleep(5)
                 await self._register_advertisement()
         except Exception:
             await self.stop()
             raise
         _LOGGER.info("Bluetooth adapter %s advertises as the monitor's lock", self._adapter_path)
         return self.address
+
+    async def _set_powered(self, on: bool) -> None:
+        await self._call(
+            self._adapter_path,
+            "org.freedesktop.DBus.Properties",
+            "Set",
+            "ssv",
+            ["org.bluez.Adapter1", "Powered", Variant("b", on)],
+        )
 
     async def _register_advertisement(self) -> None:
         await self._call(
