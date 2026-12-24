@@ -77,6 +77,11 @@ class AppMessage:
         return struct.unpack_from("<H", self.header, 8)[0]
 
     @property
+    def timestamp_us(self) -> int:
+        """The sender's capture time of a media frame, in microseconds."""
+        return struct.unpack_from("<Q", self.header, 32)[0]
+
+    @property
     def is_video(self) -> bool:
         return self.type in (MsgType.VIDEO_KEY, MsgType.VIDEO)
 

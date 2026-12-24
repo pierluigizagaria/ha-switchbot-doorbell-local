@@ -66,6 +66,9 @@ def h264_payloads(nals: list[bytes], mtu: int = RTP_MTU) -> list[bytes]:
     return out
 
 
+SOURCE_GAP_US = 2_000_000  # a longer gap, or a step back, is a new stream
+MAX_DRIFT_S = 2
+
 class _Track:
     def __init__(self, pt: int, clock: int) -> None:
         self.pt = pt
@@ -74,9 +77,33 @@ class _Track:
         self.seq = random.getrandbits(16)
         self.base = time.monotonic()
         self.next_ts: int | None = None
+        self._anchor: tuple[int, int] | None = None  # (source microseconds, RTP timestamp)
+        self._last_source: int | None = None
 
     def ts(self) -> int:
         return int((time.monotonic() - self.base) * self.clock) & 0xFFFFFFFF
+
+    def video_ts(self, source_us: int | None) -> int:
+        """RTP timestamp from the sender's capture time, so the player keeps the
+        doorbell's pacing however the frames arrive over Wi-Fi.
+
+        Falls back to the arrival clock for frames without a capture time, and
+        starts again from it when the sender's clock restarts, jumps, or drifts
+        more than two seconds away from ours.
+        """
+        now = self.ts()
+        if source_us is None:
+            return now
+        last = self._last_source
+        self._last_source = source_us
+        if self._anchor is not None and last is not None and 0 <= source_us - last <= SOURCE_GAP_US:
+            src0, ts0 = self._anchor
+            ts = (ts0 + (source_us - src0) * self.clock // 1_000_000) & 0xFFFFFFFF
+            drift = ((ts - now + 2**31) % 2**32) - 2**31
+            if abs(drift) <= self.clock * MAX_DRIFT_S:
+                return ts
+        self._anchor = (source_us, now)
+        return now
 
     def audio_ts(self, samples: int) -> int:
         """Sample-accurate timestamps, resynchronised to the clock on drift."""
@@ -174,7 +201,7 @@ class RtspServer:
 
     # -- media in ----------------------------------------------------------
 
-    def push_video(self, annexb: bytes) -> None:
+    def push_video(self, annexb: bytes, source_us: int | None = None) -> None:
         nals = split_annexb(annexb)
         keyframe = False
         for nal in nals:
@@ -196,7 +223,7 @@ class RtspServer:
                     continue
                 s.waiting_keyframe = False
             track = s.tracks[0]
-            ts = track.ts()
+            ts = track.video_ts(source_us)
             s.send_rtp(0, [track.packet(p, i == len(payloads) - 1, ts) for i, p in enumerate(payloads)])
 
     def push_audio_ulaw(self, ulaw: bytes) -> None:

@@ -172,7 +172,7 @@ class DoorbellBridge:
                 time.monotonic() - self._monitor_started, len(self.rtsp.sessions),
             )
         self._video_deadline = time.monotonic() + STREAM_GONE
-        self.rtsp.push_video(msg.body)
+        self.rtsp.push_video(msg.body, getattr(msg, "timestamp_us", None))
 
     def _audio(self, pcm16k: bytes) -> None:
         self.audio_packets += 1

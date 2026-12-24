@@ -342,3 +342,45 @@ def test_bind_lock_steps_match_app_capture():
         "0f6e01010315b0e9fe000001",
     ]
 
+
+
+def test_video_timestamps_follow_the_sender_clock(monkeypatch):
+    """Bursty Wi-Fi arrival must not reach the player: RTP follows capture time."""
+    from protocol import rtsp as rtsp_mod
+
+    clock = [100.0]
+    monkeypatch.setattr(rtsp_mod.time, "monotonic", lambda: clock[0])
+    track = rtsp_mod._Track(96, 90000)
+
+    # Frames captured every 80 ms; the first arrives late, then a burst.
+    arrivals = [0.0, 0.70, 0.71, 0.72, 0.73, 0.80, 0.90, 0.95, 1.05]
+    stamps = []
+    for i, at in enumerate(arrivals):
+        clock[0] = 100.0 + at
+        stamps.append(track.video_ts(500_000 + i * 80_000))
+    assert [b - a for a, b in zip(stamps, stamps[1:])] == [7200] * (len(stamps) - 1)
+
+    # The sender's clock restarts: start again from our clock, still moving forward.
+    clock[0] = 100.0 + 3.0
+    restarted = track.video_ts(10_000)
+    assert restarted == int(3.0 * 90000)
+    clock[0] = 100.0 + 3.1
+    assert track.video_ts(90_000) - restarted == 7200
+
+    # Without a capture time the arrival clock is used.
+    clock[0] = 100.0 + 4.0
+    assert track.video_ts(None) == int(4.0 * 90000)
+
+
+def test_video_timestamps_resync_when_the_sender_drifts(monkeypatch):
+    from protocol import rtsp as rtsp_mod
+
+    clock = [0.0]
+    monkeypatch.setattr(rtsp_mod.time, "monotonic", lambda: clock[0])
+    track = rtsp_mod._Track(96, 90000)
+    track.video_ts(0)
+    # Capture time runs one second per frame while only 0.1 s pass here.
+    for i in range(1, 4):
+        clock[0] = i * 0.1
+        ts = track.video_ts(i * 1_000_000)
+    assert abs(ts - int(clock[0] * 90000)) <= 2 * 90000
