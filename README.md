@@ -170,10 +170,10 @@ The adapter is shared with Home Assistant's other Bluetooth devices. On some
 controllers, every connection Home Assistant opens to another device (for
 example a SwitchBot keypad the SwitchBot integration reconnects to every few
 seconds) ends the lock advertisement; BlueZ turns it back on, but when the
-controller is out of connection slots it gives up silently. The integration
-checks the advertisement every 10 seconds and registers it again, restarting
-the adapter if needed (at most every 10 minutes), so the key works again
-within seconds. For the steadiest result, let a Bluetooth proxy or another
+controller is out of connection slots it gives up silently, and still reports
+the advertisement as active. So the integration registers the advertisement
+again every 15 seconds, restarting the adapter if BlueZ keeps refusing (at
+most every 10 minutes), and the key works again within seconds. For the steadiest result, let a Bluetooth proxy or another
 adapter handle the devices Home Assistant connects to, so this adapter only
 scans and poses as the lock.
 

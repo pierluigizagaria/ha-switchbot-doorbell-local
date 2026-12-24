@@ -52,8 +52,8 @@ RELOCK_DELAY = 5.0
 LOCKOUT_MINUTES = 5
 PERIPHERAL_ATTEMPTS = 6
 PERIPHERAL_RETRY = 20.0
-# Seconds between checks that the lock advertisement is still on.
-WATCHDOG_INTERVAL = 10
+# Seconds between re-registrations of the lock advertisement.
+WATCHDOG_INTERVAL = 15
 
 
 class DoorbellHub:
