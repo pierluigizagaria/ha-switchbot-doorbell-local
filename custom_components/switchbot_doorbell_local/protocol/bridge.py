@@ -28,6 +28,7 @@ STREAM_GONE = 6.0  # seconds without video
 MONITOR_REFRESH = 4.0  # renew before the monitor's five-second countdown expires
 MONITOR_RETRY_DELAY = 15.0  # a reconnecting background client must not reset the battery limit
 MONITOR_WARNING = 15.0
+NO_VIDEO_WARNING = 10.0  # seconds after a view request with no video from the monitor
 
 
 class DoorbellBridge:
@@ -99,6 +100,8 @@ class DoorbellBridge:
         self._last_backchannel = 0.0
         self._last_voice = 0.0
         self._video_deadline: float | None = None
+        self._monitor_started = 0.0
+        self._first_video_logged = True
         self._watch: asyncio.Task | None = None
 
     @property
@@ -162,6 +165,12 @@ class DoorbellBridge:
 
     def _video(self, msg: AppMessage) -> None:
         self.video_frames += 1
+        if not self._first_video_logged:
+            self._first_video_logged = True
+            _LOGGER.debug(
+                "First video from the monitor %.1f s after the view request (RTSP players: %d)",
+                time.monotonic() - self._monitor_started, len(self.rtsp.sessions),
+            )
         self._video_deadline = time.monotonic() + STREAM_GONE
         self.rtsp.push_video(msg.body)
 
@@ -188,6 +197,10 @@ class DoorbellBridge:
         if session in self.views.sessions:
             return
         allowed = now >= self._auto_after
+        _LOGGER.debug(
+            "View opened (HA player: %s, automatic video: %s, connected: %s)",
+            ha_view, self.auto_monitor and allowed, self.client.connected,
+        )
         self.views.opened(session, now, self.auto_monitor and allowed, ha_view=ha_view)
         if allowed:
             self._blocked = False
@@ -197,6 +210,7 @@ class DoorbellBridge:
     def close_view(self, session: str) -> None:
         if session not in self.views.sessions:
             return
+        _LOGGER.debug("View closed")
         self.views.closed(session, time.monotonic())
         if not self.views.sessions or self.views.preview_only:
             self._release_talk("last talk-capable viewer left")
@@ -221,9 +235,15 @@ class DoorbellBridge:
             self._end_monitor(reason)
 
     def _start_monitor(self) -> None:
-        if self.monitoring or not self.client.connected:
+        if self.monitoring:
+            return
+        if not self.client.connected:
+            _LOGGER.debug("Video requested while the monitor session is down")
             return
         now = time.monotonic()
+        self._monitor_started = now
+        self._first_video_logged = False
+        _LOGGER.debug("Asking the monitor for video")
         self._monitor_deadline = now + self.monitor_timeout
         self._next_refresh = now + MONITOR_REFRESH
         self._warned = False
@@ -236,6 +256,7 @@ class DoorbellBridge:
         if not self.monitoring:
             return
         self._monitor_deadline = None
+        _LOGGER.debug("Releasing the monitor's video (%s)", reason)
         self.client.set_monitor(False)
         if self._on_state:
             self._on_state(self.state)
@@ -298,6 +319,21 @@ class DoorbellBridge:
         if not self.views.active and not self.client.talk_requested:
             self._end_monitor("no active requests")
             return
+        if (
+            not self._first_video_logged
+            and now - self._monitor_started >= NO_VIDEO_WARNING
+        ):
+            self._first_video_logged = True
+            try:
+                channels = self.client.channel_status()
+            except (TypeError, AttributeError):
+                channels = {}
+            _LOGGER.warning(
+                "No video from the monitor %.0f s after asking for it "
+                "(session up: %s, keyframes read: %d, unreadable: %d, channels: %s)",
+                now - self._monitor_started, self.client.connected,
+                self.client.video_keyframes, self.client.keyframe_errors, channels,
+            )
         remaining = self._monitor_deadline - now
         if remaining <= 0:
             self._blocked = True

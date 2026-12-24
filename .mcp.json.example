@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "home-assistant": {
+      "type": "http",
+      "url": "http://<home-assistant-host>:9584/<private-ha-mcp-path>"
+    }
+  }
+}
