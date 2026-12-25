@@ -84,10 +84,17 @@
           "talk_volume": "Volume de la voix à la sonnette (1-10)",
           "auto_monitor": "Réveiller la sonnette à l'ouverture de la vidéo en direct",
           "monitor_timeout": "Durée maximale de la vidéo en direct",
-          "unlock_key": "Touche de déverrouillage sans serrure (le Bluetooth de Home Assistant se fait passer pour la serrure)"
+          "unlock_key": "Touche de déverrouillage sans serrure (le Bluetooth de Home Assistant se fait passer pour la serrure)",
+          "turn_key_id": "ID de clé TURN Cloudflare (relais WebRTC à distance)",
+          "turn_api_token": "Jeton API TURN Cloudflare (laisser vide pour garder celui enregistré)"
         },
-        "description": "Ouvrir une vidéo en direct WebRTC peut réveiller la sonnette. Désactivez le réveil automatique pour les tableaux de bord toujours ouverts. Vous pouvez toujours répondre aux appels de Doorbell Companion. Avec l'option touche de déverrouillage, l'adaptateur Bluetooth de Home Assistant se fait passer pour une serrure SwitchBot associée au moniteur, à la place de toute serrure déjà associée, et chaque appui sur la touche de déverrouillage du moniteur déclenche un événement."
+        "description": "Ouvrir une vidéo en direct WebRTC peut réveiller la sonnette. Désactivez le réveil automatique pour les tableaux de bord toujours ouverts. Vous pouvez toujours répondre aux appels de Doorbell Companion. Avec l'option touche de déverrouillage, l'adaptateur Bluetooth de Home Assistant se fait passer pour une serrure SwitchBot associée au moniteur, à la place de toute serrure déjà associée, et chaque appui sur la touche de déverrouillage du moniteur déclenche un événement. Pour l'audio bidirectionnel hors de chez vous via un tunnel uniquement web comme Cloudflare Tunnel, créez une clé TURN dans le tableau de bord Cloudflare (Realtime > TURN Server) et saisissez son ID et son jeton API : seule la caméra de la sonnette utilisera le relais. Videz l'ID de clé pour le désactiver."
       }
+    },
+    "error": {
+      "turn_auth": "Cloudflare a refusé cet ID de clé ou ce jeton API TURN.",
+      "turn_connect": "Impossible de joindre Cloudflare pour vérifier la clé TURN.",
+      "turn_token_required": "Saisissez le jeton API de la clé TURN."
     }
   },
   "entity": {

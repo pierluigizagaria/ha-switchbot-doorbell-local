@@ -123,6 +123,29 @@ Upgrading from 0.2.0 removes the separate Monitor switch. Remove references to
 that switch from your dashboards and automations. Existing camera and ring
 entities keep their IDs.
 
+### Away from home (WebRTC relay)
+
+At home the phone reaches Home Assistant directly, so WebRTC and two-way audio
+just work. Away from home through a tunnel that only carries web traffic, such
+as Cloudflare Tunnel, WebRTC has no path for its media: Home Assistant falls back
+to plain video and two-way audio cannot start.
+
+A TURN relay fixes this without opening router ports or installing anything on
+the phone. Home Assistant and the phone each connect out to the relay. To use
+Cloudflare's relay:
+
+1. In the Cloudflare dashboard, open **Realtime > TURN Server** and create a TURN key.
+   Copy its key ID and API token (the token is shown only once).
+2. In Home Assistant, open this integration's options and enter the key ID and token.
+   They are checked with Cloudflare when you save.
+
+Only the doorbell camera uses the relay; other cameras are not affected. The
+integration asks Cloudflare for credentials that last 24 hours and renews them
+every 12 hours. Viewers only receive these short-lived credentials, never the
+token. Cloudflare bills TURN traffic beyond a free monthly allowance: check its
+current pricing. Clear the key ID in the options to switch the relay off.
+Home Assistant Cloud (Nabu Casa) users already have a relay and do not need this.
+
 ## Entities
 
 | Entity | Notes |

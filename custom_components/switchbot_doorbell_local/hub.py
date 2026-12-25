@@ -12,10 +12,13 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_HOST
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_track_time_interval
 
 from .const import (
+    CONF_TURN_API_TOKEN,
+    CONF_TURN_KEY_ID,
     CONF_AUTO_MONITOR,
     CONF_BLE_ADDRESS,
     CONF_ENCRYPTION_KEY,
@@ -40,6 +43,7 @@ from .const import (
 from .protocol.blekey import bind_lock, fetch_repeater_info
 from .protocol.bridge import DoorbellBridge
 from .protocol.client import DoorbellState
+from .protocol.turn import CloudflareTurn
 from .protocol.lockemu import KIND_INVALID, KIND_IV, KIND_LOCK, KIND_LOCKOUT, KIND_UNLOCK, LockEmulator
 
 _LOGGER = logging.getLogger(__name__)
@@ -76,6 +80,7 @@ class DoorbellHub:
         data = entry.data
         self.ble_address: str = data[CONF_BLE_ADDRESS].upper()
         self.unlock_key: bool = entry.options.get(CONF_UNLOCK_KEY, False)
+        self.turn: CloudflareTurn | None = None
         self.bridge = DoorbellBridge(
             data[CONF_HOST],
             bytes.fromhex(data[CONF_REPEATER_MAC].replace(":", "")),
@@ -106,6 +111,11 @@ class DoorbellHub:
         if session is not None:
             self._key = session[0]
         await self.bridge.start(session)
+        key_id = self.entry.options.get(CONF_TURN_KEY_ID)
+        token = self.entry.options.get(CONF_TURN_API_TOKEN)
+        if key_id and token:
+            self.turn = CloudflareTurn(async_get_clientsession(self.hass), key_id, token)
+            self.turn.start()
         if self.unlock_key:
             self._bind_task = self.hass.async_create_background_task(
                 self._setup_unlock_key(), "switchbot_doorbell_local unlock key"
@@ -120,6 +130,9 @@ class DoorbellHub:
             self.hass.config_entries.async_update_entry(self.entry, data=data)
 
     async def async_stop(self) -> None:
+        if self.turn is not None:
+            await self.turn.stop()
+            self.turn = None
         if self._bind_task:
             self._bind_task.cancel()
             await asyncio.gather(self._bind_task, return_exceptions=True)

@@ -84,10 +84,17 @@
           "talk_volume": "Talk volume at the doorbell (1-10)",
           "auto_monitor": "Wake the doorbell when opening live video",
           "monitor_timeout": "Live view time limit",
-          "unlock_key": "Unlock key without a lock (Home Assistant's Bluetooth poses as the lock)"
+          "unlock_key": "Unlock key without a lock (Home Assistant's Bluetooth poses as the lock)",
+          "turn_key_id": "Cloudflare TURN key ID (remote WebRTC relay)",
+          "turn_api_token": "Cloudflare TURN API token (leave blank to keep the saved one)"
         },
-        "description": "Opening a WebRTC live view can wake the doorbell. Disable automatic wake for always-on dashboards. You can still answer Doorbell Companion calls. With the unlock key option, Home Assistant's Bluetooth adapter poses as a SwitchBot lock bound to the monitor, replacing any lock bound to it, and each press of the monitor's unlock key fires an event."
+        "description": "Opening a WebRTC live view can wake the doorbell. Disable automatic wake for always-on dashboards. You can still answer Doorbell Companion calls. With the unlock key option, Home Assistant's Bluetooth adapter poses as a SwitchBot lock bound to the monitor, replacing any lock bound to it, and each press of the monitor's unlock key fires an event. For two-way audio away from home through a web-only tunnel such as Cloudflare Tunnel, create a TURN key in the Cloudflare dashboard (Realtime > TURN Server) and enter its key ID and API token: only the doorbell camera will use the relay. Clear the key ID to switch it off."
       }
+    },
+    "error": {
+      "turn_auth": "Cloudflare refused this TURN key ID or API token.",
+      "turn_connect": "Could not reach Cloudflare to check the TURN key.",
+      "turn_token_required": "Enter the TURN key's API token."
     }
   },
   "entity": {

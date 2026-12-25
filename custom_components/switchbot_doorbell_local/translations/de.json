@@ -84,10 +84,17 @@
           "talk_volume": "Sprechlautstärke an der Türklingel (1-10)",
           "auto_monitor": "Türklingel beim Öffnen des Livebilds aufwecken",
           "monitor_timeout": "Zeitlimit für das Livebild",
-          "unlock_key": "Entriegelungstaste ohne Schloss (Bluetooth von Home Assistant gibt sich als Schloss aus)"
+          "unlock_key": "Entriegelungstaste ohne Schloss (Bluetooth von Home Assistant gibt sich als Schloss aus)",
+          "turn_key_id": "Cloudflare-TURN-Schlüssel-ID (WebRTC-Relay für unterwegs)",
+          "turn_api_token": "Cloudflare-TURN-API-Token (leer lassen, um das gespeicherte zu behalten)"
         },
-        "description": "Das Öffnen eines WebRTC-Livebilds kann die Türklingel aufwecken. Deaktiviere das automatische Aufwecken bei ständig geöffneten Dashboards. Anrufe in Doorbell Companion kannst du weiterhin annehmen. Mit der Option Entriegelungstaste gibt sich der Bluetooth-Adapter von Home Assistant als SwitchBot-Schloss aus, das mit dem Monitor verbunden ist, und ersetzt ein bereits verbundenes Schloss; jeder Druck auf die Entriegelungstaste des Monitors löst ein Ereignis aus."
+        "description": "Das Öffnen eines WebRTC-Livebilds kann die Türklingel aufwecken. Deaktiviere das automatische Aufwecken bei ständig geöffneten Dashboards. Anrufe in Doorbell Companion kannst du weiterhin annehmen. Mit der Option Entriegelungstaste gibt sich der Bluetooth-Adapter von Home Assistant als SwitchBot-Schloss aus, das mit dem Monitor verbunden ist, und ersetzt ein bereits verbundenes Schloss; jeder Druck auf die Entriegelungstaste des Monitors löst ein Ereignis aus. Für Gegensprechen von unterwegs über einen reinen Web-Tunnel wie Cloudflare Tunnel erstelle im Cloudflare-Dashboard einen TURN-Schlüssel (Realtime > TURN Server) und gib Schlüssel-ID und API-Token ein: Nur die Türklingel-Kamera nutzt das Relay. Leere die Schlüssel-ID, um es abzuschalten."
       }
+    },
+    "error": {
+      "turn_auth": "Cloudflare hat diese TURN-Schlüssel-ID oder dieses API-Token abgelehnt.",
+      "turn_connect": "Cloudflare war nicht erreichbar, um den TURN-Schlüssel zu prüfen.",
+      "turn_token_required": "Gib das API-Token des TURN-Schlüssels ein."
     }
   },
   "entity": {

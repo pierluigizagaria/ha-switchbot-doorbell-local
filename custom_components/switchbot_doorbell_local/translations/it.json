@@ -84,10 +84,17 @@
           "talk_volume": "Volume della voce al campanello (1-10)",
           "auto_monitor": "Sveglia il campanello aprendo la diretta",
           "monitor_timeout": "Limite di durata della diretta",
-          "unlock_key": "Chiave di sblocco senza serratura (il Bluetooth di Home Assistant fa da serratura)"
+          "unlock_key": "Chiave di sblocco senza serratura (il Bluetooth di Home Assistant fa da serratura)",
+          "turn_key_id": "ID chiave TURN Cloudflare (relay WebRTC da remoto)",
+          "turn_api_token": "Token API TURN Cloudflare (lascia vuoto per tenere quello salvato)"
         },
-        "description": "La diretta WebRTC può svegliare il campanello. Disattiva il risveglio automatico se usi una dashboard sempre aperta. Puoi comunque rispondere da Doorbell Companion. Con l'opzione chiave di sblocco, l'adattatore Bluetooth di Home Assistant si presenta come una serratura SwitchBot legata al monitor, al posto di quella eventualmente legata, e ogni pressione della chiave di sblocco del monitor genera un evento."
+        "description": "La diretta WebRTC può svegliare il campanello. Disattiva il risveglio automatico se usi una dashboard sempre aperta. Puoi comunque rispondere da Doorbell Companion. Con l'opzione chiave di sblocco, l'adattatore Bluetooth di Home Assistant si presenta come una serratura SwitchBot legata al monitor, al posto di quella eventualmente legata, e ogni pressione della chiave di sblocco del monitor genera un evento. Per l'audio bidirezionale fuori casa tramite un tunnel solo web come Cloudflare Tunnel, crea una chiave TURN nella dashboard Cloudflare (Realtime > TURN Server) e inserisci ID chiave e token API: il relay verrà usato solo dalla telecamera del campanello. Svuota l'ID chiave per disattivarlo."
       }
+    },
+    "error": {
+      "turn_auth": "Cloudflare ha rifiutato questo ID chiave o token API TURN.",
+      "turn_connect": "Impossibile contattare Cloudflare per verificare la chiave TURN.",
+      "turn_token_required": "Inserisci il token API della chiave TURN."
     }
   },
   "entity": {
