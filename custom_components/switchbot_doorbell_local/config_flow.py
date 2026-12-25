@@ -36,8 +36,6 @@ from homeassistant.helpers.selector import (
 )
 
 from .const import (
-    CONF_TURN_API_TOKEN,
-    CONF_TURN_KEY_ID,
     CONF_AUTO_MONITOR,
     CONF_BLE_ADDRESS,
     CONF_ENCRYPTION_KEY,
@@ -52,7 +50,6 @@ from .const import (
 )
 from .protocol.blekey import BleKeyError, fetch_repeater_info
 from .protocol.handshake import HandshakeError, handshake
-from .protocol.turn import TurnAuthError, TurnConnectError, fetch_ice_servers
 
 try:
     from homeassistant.components.switchbot.application_credentials import (
@@ -336,62 +333,32 @@ class DoorbellConfigFlow(AbstractOAuth2FlowHandler, domain=DOMAIN):
 
 class DoorbellOptionsFlow(OptionsFlow):
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        options = self.config_entry.options
-        errors: dict[str, str] = {}
         if user_input is not None:
-            key_id = (user_input.get(CONF_TURN_KEY_ID) or "").strip()
-            token = (user_input.get(CONF_TURN_API_TOKEN) or "").strip()
-            if key_id and not token and key_id == options.get(CONF_TURN_KEY_ID):
-                token = options.get(CONF_TURN_API_TOKEN, "")  # left blank: keep the saved token
-            if key_id and not token:
-                errors[CONF_TURN_API_TOKEN] = "turn_token_required"
-            elif key_id and (key_id != options.get(CONF_TURN_KEY_ID) or token != options.get(CONF_TURN_API_TOKEN)):
-                try:
-                    await fetch_ice_servers(async_get_clientsession(self.hass), key_id, token, ttl=60)
-                except TurnAuthError:
-                    errors["base"] = "turn_auth"
-                except TurnConnectError:
-                    errors["base"] = "turn_connect"
-            if not errors:
-                data = {
-                    CONF_TALK_VOLUME: int(user_input[CONF_TALK_VOLUME]),
-                    CONF_AUTO_MONITOR: user_input[CONF_AUTO_MONITOR],
-                    CONF_MONITOR_TIMEOUT: int(user_input[CONF_MONITOR_TIMEOUT]),
-                    # The binding itself happens when the entry (re)loads, see hub.py.
-                    CONF_UNLOCK_KEY: user_input[CONF_UNLOCK_KEY],
-                }
-                if key_id:  # an empty key id switches the relay off and forgets the token
-                    data[CONF_TURN_KEY_ID] = key_id
-                    data[CONF_TURN_API_TOKEN] = token
-                return self.async_create_entry(data=data)
-        current = user_input or options
+            return self.async_create_entry(data={
+                CONF_TALK_VOLUME: int(user_input[CONF_TALK_VOLUME]),
+                CONF_AUTO_MONITOR: user_input[CONF_AUTO_MONITOR],
+                CONF_MONITOR_TIMEOUT: int(user_input[CONF_MONITOR_TIMEOUT]),
+                # The binding itself happens when the entry (re)loads, see hub.py.
+                CONF_UNLOCK_KEY: user_input[CONF_UNLOCK_KEY],
+            })
         return self.async_show_form(
             step_id="init",
-            errors=errors,
             data_schema=vol.Schema(
                 {
                     vol.Required(
                         CONF_TALK_VOLUME,
-                        default=current.get(CONF_TALK_VOLUME, DEFAULT_TALK_VOLUME),
+                        default=self.config_entry.options.get(CONF_TALK_VOLUME, DEFAULT_TALK_VOLUME),
                     ): NumberSelector(NumberSelectorConfig(min=1, max=10, step=1)),
                     vol.Required(
-                        CONF_AUTO_MONITOR, default=current.get(CONF_AUTO_MONITOR, True)
+                        CONF_AUTO_MONITOR, default=self.config_entry.options.get(CONF_AUTO_MONITOR, True)
                     ): BooleanSelector(),
                     vol.Required(
                         CONF_MONITOR_TIMEOUT,
-                        default=current.get(CONF_MONITOR_TIMEOUT, DEFAULT_MONITOR_TIMEOUT),
+                        default=self.config_entry.options.get(CONF_MONITOR_TIMEOUT, DEFAULT_MONITOR_TIMEOUT),
                     ): NumberSelector(NumberSelectorConfig(min=30, max=300, step=30, unit_of_measurement="s")),
                     vol.Required(
-                        CONF_UNLOCK_KEY, default=current.get(CONF_UNLOCK_KEY, False)
+                        CONF_UNLOCK_KEY, default=self.config_entry.options.get(CONF_UNLOCK_KEY, False)
                     ): BooleanSelector(),
-                    vol.Optional(
-                        CONF_TURN_KEY_ID,
-                        description={"suggested_value": current.get(CONF_TURN_KEY_ID, "")},
-                    ): TextSelector(),
-                    # Never shown back: left blank, the saved token is kept.
-                    vol.Optional(CONF_TURN_API_TOKEN): TextSelector(
-                        TextSelectorConfig(type=TextSelectorType.PASSWORD)
-                    ),
                 }
             ),
         )

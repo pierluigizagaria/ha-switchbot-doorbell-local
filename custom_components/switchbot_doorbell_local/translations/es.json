@@ -84,17 +84,10 @@
           "talk_volume": "Volumen de la voz en el timbre (1-10)",
           "auto_monitor": "Despertar el timbre al abrir el vídeo en directo",
           "monitor_timeout": "Límite de tiempo del vídeo en directo",
-          "unlock_key": "Tecla de desbloqueo sin cerradura (el Bluetooth de Home Assistant se hace pasar por la cerradura)",
-          "turn_key_id": "ID de clave TURN de Cloudflare (relé WebRTC remoto)",
-          "turn_api_token": "Token API TURN de Cloudflare (déjalo vacío para mantener el guardado)"
+          "unlock_key": "Tecla de desbloqueo sin cerradura (el Bluetooth de Home Assistant se hace pasar por la cerradura)"
         },
-        "description": "Abrir un vídeo en directo WebRTC puede despertar el timbre. Desactiva el despertar automático en paneles siempre abiertos. Puedes seguir respondiendo a las llamadas de Doorbell Companion. Con la opción de tecla de desbloqueo, el adaptador Bluetooth de Home Assistant se hace pasar por una cerradura SwitchBot vinculada al monitor, en lugar de cualquier cerradura ya vinculada, y cada pulsación de la tecla de desbloqueo del monitor genera un evento. Para el audio bidireccional fuera de casa a través de un túnel solo web como Cloudflare Tunnel, crea una clave TURN en el panel de Cloudflare (Realtime > TURN Server) e introduce su ID y su token API: solo la cámara del timbre usará el relé. Vacía el ID de clave para desactivarlo."
+        "description": "Abrir un vídeo en directo WebRTC puede despertar el timbre. Desactiva el despertar automático en paneles siempre abiertos. Puedes seguir respondiendo a las llamadas de Doorbell Companion. Con la opción de tecla de desbloqueo, el adaptador Bluetooth de Home Assistant se hace pasar por una cerradura SwitchBot vinculada al monitor, en lugar de cualquier cerradura ya vinculada, y cada pulsación de la tecla de desbloqueo del monitor genera un evento."
       }
-    },
-    "error": {
-      "turn_auth": "Cloudflare rechazó este ID de clave o token API TURN.",
-      "turn_connect": "No se pudo contactar con Cloudflare para comprobar la clave TURN.",
-      "turn_token_required": "Introduce el token API de la clave TURN."
     }
   },
   "entity": {

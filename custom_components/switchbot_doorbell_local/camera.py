@@ -5,15 +5,9 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 from homeassistant.components import camera
-from homeassistant.components.camera import (
-    Camera,
-    CameraEntityFeature,
-    WebRTCClientConfiguration,
-    WebRTCError,
-)
+from homeassistant.components.camera import Camera, CameraEntityFeature, WebRTCError
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
-from webrtc_models import RTCConfiguration, RTCIceServer
 
 from . import DoorbellConfigEntry
 from .entity import DoorbellEntity
@@ -129,18 +123,6 @@ class DoorbellCamera(DoorbellEntity, Camera):
         ring, call = data.get("ring_id"), data.get("call_id")
         if isinstance(ring, str) and ring and isinstance(call, str) and call:
             self.hub.bridge.companion_call(data.get("action"), ring, call)
-
-    @callback
-    def _async_get_webrtc_client_configuration(self) -> WebRTCClientConfiguration:
-        """Add the TURN relay for this camera only, when one is configured."""
-        servers = self.hub.turn.ice_servers() if self.hub.turn is not None else []
-        return WebRTCClientConfiguration(
-            configuration=RTCConfiguration(
-                ice_servers=[
-                    RTCIceServer(urls=s.urls, username=s.username, credential=s.credential) for s in servers
-                ]
-            )
-        )
 
     @property
     def is_streaming(self) -> bool:
