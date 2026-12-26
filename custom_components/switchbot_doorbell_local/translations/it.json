@@ -83,10 +83,9 @@
         "data": {
           "talk_volume": "Volume della voce al campanello (1-10)",
           "auto_monitor": "Sveglia il campanello aprendo la diretta",
-          "monitor_timeout": "Limite di durata della diretta",
-          "unlock_key": "Chiave di sblocco senza serratura (il Bluetooth di Home Assistant fa da serratura)"
+          "monitor_timeout": "Limite di durata della diretta"
         },
-        "description": "La diretta WebRTC può svegliare il campanello. Disattiva il risveglio automatico se usi una dashboard sempre aperta. Puoi comunque rispondere da Doorbell Companion. Con l'opzione chiave di sblocco, l'adattatore Bluetooth di Home Assistant si presenta come una serratura SwitchBot legata al monitor, al posto di quella eventualmente legata, e ogni pressione della chiave di sblocco del monitor genera un evento."
+        "description": "La diretta WebRTC può svegliare il campanello. Disattiva il risveglio automatico se usi una dashboard sempre aperta. Puoi comunque rispondere da Doorbell Companion."
       }
     }
   },
@@ -98,17 +97,6 @@
           "event_type": {
             "state": {
               "ring": "Suonata"
-            }
-          }
-        }
-      },
-      "unlock_key": {
-        "name": "Tasto serratura",
-        "state_attributes": {
-          "event_type": {
-            "state": {
-              "unlock": "Sblocco",
-              "lock": "Blocco"
             }
           }
         }

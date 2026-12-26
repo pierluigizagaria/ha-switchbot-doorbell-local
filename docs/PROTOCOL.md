@@ -36,6 +36,10 @@ Payload: AES-128-CBC + PKCS#7 with the secondary key and the IV chosen by the cl
 
 The secondary's id is the last two bytes of the MAC it presents.
 
+The master keeps at most five secondaries (`repeater_add_quadruples`). A
+handshake with a new MAC takes a slot even when it fails; a restart frees the
+slots that never completed a handshake.
+
 ## 3. KCP sessions (UDP 43210)
 
 Standard ikcp segments (`conv, cmd 81/82/83/84, frg, wnd, ts, sn, una, len`), mtu 1400.
@@ -109,72 +113,19 @@ The streaming sensor can stay on for six seconds after the last frame.
 3. Send type-2 messages on SD: codec 4, 640 bytes (20 ms) of PCM16 16 kHz each.
 4. Release with `onOff: 0`.
 
-## 7. Lock state and the unlock key
+## 7. Lock state
 
-On the master, a press of the screen's unlock key goes to Main as
-`main/hubLockControl`, then over UART to the monitor's Bluetooth chip, which
-contacts the bound lock. Every lock report from the chip becomes
-`main/hubLockState={"lockState":N}` for the master's screen **and every
-secondary**. The chip state maps to `N` as 0 → 3 (locked), 2 → 4 (unlocked),
-1 or 3 → 2 (abnormal).
+When a SwitchBot lock is bound to the monitor, a press of the screen's unlock key
+goes from the screen to Main (`main/hubLockControl`), then over UART to the
+monitor's Bluetooth chip, which contacts the lock. Every lock report from the chip
+becomes `main/hubLockState={"lockState":N}` for the master's screen and every
+secondary:
 
-The screen keeps the last `lockState` it received:
-
-| `lockState` | Screen |
+| `lockState` | Meaning on the screen |
 |---|---|
-| 2 | abnormal: the key only shows "lock abnormal, contact the owner" |
+| 2 | abnormal: the key shows "lock abnormal, contact the owner" |
 | 3 | locked |
 | 4 | unlocked |
 
-During the unlock animation the screen shows success only if it receives `4`.
-A `3` is ignored while unlocking.
-
-The master forwards a secondary's type-8 message to the module named in its
-header (`RepeaterApp_server_recv_handle`: anything but the repeater module goes
-to `RepeaterApp_msg_send_async`). A secondary can therefore send the screen
-module (`2`, method `4`) the same text Main sends:
-
-```
-main/hubLockState={"lockState":3}\0
-```
-
-With the monitor bound to a lock address where no lock exists, each press ends
-with the chip reporting `lockState` 2 to every secondary about 10 seconds later.
-Without a local adapter that can pose as the lock, the integration treats that
-as a key press and resends `3` so the key stays usable.
-
-### Posing as the bound lock
-
-The chip finds the bound lock by its advertisement, connects, and speaks the
-SwitchBot lock protocol on the usual service (`cba20d00…`, write `cba20002`,
-notify `cba20003`) with the key shared at binding time:
-
-```
-57 00 00 00 0f 21 03 <slot>        -> 01 00 00 00 <IV 16 bytes>
-57 <slot> <iv0 iv1> CTR(0f4e010300800101)  unlock
-                                   -> 01 <slot> <iv0 iv1> CTR(98 08 7f 7f 00)
-57 <slot> <iv0 iv1> CTR(0f4f8102)  state poll, about 1 s later
-                                   -> 01 <slot> <iv0 iv1> CTR(81|91 + 13 bytes)
-```
-
-Home Assistant's BlueZ adapter registers that service and a connectable
-advertisement copied from a SwitchBot Lock Ultra (manufacturer `0x0969`:
-`<address> 23 b2 00 26 00 00`; service data `fd3d`: `00 80 26 00 10 a5 b8`) on
-its public address, and the monitor is bound to that address. The unlock
-command then arrives about 100 ms after the IV request, and the monitor shows a
-successful unlock. Advertising every 30–60 ms instead of BlueZ's 1.28 s lets
-the chip find the lock sooner.
-
-The protocol has no message authentication, and the fake lock is open to
-anything in range. The integration accepts a command only if its header names
-the key id and the first two IV bytes of a session started within 30 seconds
-(at most eight commands each), and only if it decrypts to `0f4e010300000000`
-(lock), `0f4e0103 ?? 80 ?? ??` (unlock) or `0f4f81 ??` (state). Any other frame
-is rejected and its sender disconnected; three rejections within ten minutes
-lock the emulator out for five minutes. While Home Assistant poses as the lock,
-a "lock abnormal" report is not treated as a key press.
-
-The master keeps at most five secondaries (`repeater_add_quadruples`). A
-handshake with a new MAC takes a slot even when it fails. A restart frees the
-slots that never completed a handshake.
-
+The chip state maps as 0 → 3, 2 → 4, 1 or 3 → 2. The integration ignores this
+topic.

@@ -72,8 +72,8 @@ async def main() -> None:
         rtsp_path=a.rtsp_path,
         on_ring=lambda: logging.info(">>> RING"),
         on_state=lambda s: logging.info(
-            "state: connected=%s streaming=%s talk_owner=0x%04x battery=%s lock=%s",
-            s.connected, s.streaming, s.talk_owner, s.battery, s.lock_state,
+            "state: connected=%s streaming=%s talk_owner=0x%04x battery=%s",
+            s.connected, s.streaming, s.talk_owner, s.battery,
         ),
     )
     await bridge.start()

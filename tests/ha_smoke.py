@@ -414,7 +414,6 @@ async def main():
             assert not hass.data[DOMAIN]
             entities = er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
             assert len(entities) == 11, [e.entity_id for e in entities]
-            assert not any(e.domain == "switch" for e in entities)
             camera = next(e for e in entities if e.domain == "camera")
             ring = next(e for e in entities if e.domain == "event")
             assert camera.device_id and camera.device_id == ring.device_id
@@ -436,17 +435,16 @@ async def main():
             await check_snapshot(hub)
             assert await hass.config_entries.async_unload(entry.entry_id)
             registry = er.async_get(hass)
-            legacy = registry.async_get_or_create(
-                "switch", DOMAIN, f"{ADDRESS}_monitor", config_entry=entry,
-                suggested_object_id="renamed_monitor",
+            obsolete = registry.async_get_or_create(
+                "event", DOMAIN, f"{ADDRESS}_unlock_key", config_entry=entry,
             )
             assert await hass.config_entries.async_setup(entry.entry_id)
             await hass.async_block_till_done()
-            assert registry.async_get(legacy.entity_id) is None
+            assert registry.async_get(obsolete.entity_id) is None
             assert registry.async_get(camera.entity_id).device_id == camera.device_id
             assert registry.async_get(ring.entity_id).device_id == ring.device_id
             assert await hass.config_entries.async_unload(entry.entry_id)
-            print("PASS: upgrade from legacy switch, camera and ring kept")
+            print("PASS: obsolete unlock key entity removed, camera and ring kept")
             print("PASS: single session handoff, 11 entities, camera, audio flag, ring and unload")
     finally:
         await hass.async_stop()

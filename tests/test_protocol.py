@@ -10,7 +10,7 @@ import pytest
 
 from protocol import appmsg, bridge, g711, handshake
 from protocol.appmsg import Module, MsgType
-from protocol.blekey import bind_lock_steps, parse_tlv
+from protocol.blekey import parse_tlv
 from protocol.client import RepeaterClient, mac_id
 from protocol.kcp import CMD_ACK, CMD_PUSH, HEADER, KcpSession
 from protocol.rtsp import RtspServer, h264_payloads, split_annexb
@@ -88,71 +88,6 @@ def test_disconnect_clears_transient_call_state():
     assert not client.may_request_talk()
     client._set_connected(False)
     assert not any((state.streaming, state.ringing, state.human, state.motion, state.talk_owner))
-
-
-
-def test_screen_lock_state_message():
-    """Same layout the monitor's Main uses for its screen, routed to the LVGL module."""
-    msg = appmsg.parse(appmsg.screen_lock_state(appmsg.SCREEN_LOCK_LOCKED, 7))
-    m = appmsg.parse_module(msg)
-    assert msg.type == MsgType.MODULE and m.module == Module.LVGL and m.msg_id == 0
-    assert struct.unpack_from("<4I", msg.body, 0)[2] == 4
-    assert m.topic == "main/hubLockState" and m.data == {"lockState": 3}
-    assert msg.body.endswith(b"\x00")
-
-
-class _FakeKcp:
-    def __init__(self):
-        self.sent = []
-
-    def send(self, data):
-        self.sent.append(appmsg.parse_module(appmsg.parse(data)))
-
-
-def _client_with_data_channel(**kw):
-    from types import SimpleNamespace
-
-    client = RepeaterClient("localhost", bytes.fromhex("020000000001"), None, **kw)
-    kcp = _FakeKcp()
-    client._channels[2] = SimpleNamespace(kcp=kcp)
-    client._set_connected(True)
-    return client, kcp
-
-
-def test_unlock_key_press_reported_and_lock_held(monkeypatch):
-    presses = []
-    client, kcp = _client_with_data_channel(on_unlock_key=lambda: presses.append(1), hold_lock_ok=True)
-    abnormal = appmsg.ModuleMessage(0, 2, "main/hubLockState", {"lockState": 2}, "")
-    client._handle_module(abnormal)
-    assert presses == [1]
-    assert [m.data for m in kcp.sent] == [{"lockState": 3}]
-    # The chip may report twice for one press: one event only.
-    client._handle_module(abnormal)
-    assert presses == [1]
-    # A later press is a new event.
-    client._last_unlock_key -= 20
-    client._handle_module(abnormal)
-    assert presses == [1, 1]
-    # Our own "locked" coming back does not trigger anything.
-    client._handle_module(appmsg.ModuleMessage(0, 2, "main/hubLockState", {"lockState": 3}, ""))
-    assert presses == [1, 1] and len(kcp.sent) == 3
-
-
-def test_abnormal_report_is_no_press_when_posing_as_the_lock():
-    presses = []
-    client, kcp = _client_with_data_channel(on_unlock_key=lambda: presses.append(1), hold_lock_ok=True)
-    client.abnormal_is_press = False
-    client._handle_module(appmsg.ModuleMessage(0, 2, "main/hubLockState", {"lockState": 2}, ""))
-    assert presses == []
-    assert [m.data for m in kcp.sent] == [{"lockState": 3}]
-
-
-def test_unlock_key_disabled_leaves_lock_state_alone():
-    presses = []
-    client, kcp = _client_with_data_channel(on_unlock_key=lambda: presses.append(1))
-    client._handle_module(appmsg.ModuleMessage(0, 2, "main/hubLockState", {"lockState": 2}, ""))
-    assert presses == [] and kcp.sent == []
-    assert client.state.lock_state == 2
 
 
 # -- KCP --------------------------------------------------------------------
@@ -330,18 +265,6 @@ async def test_rtsp_backchannel_flow():
     assert received == [b"\xff" * 160]
     writer.close()
     await srv.stop()
-
-
-def test_bind_lock_steps_match_app_capture():
-    key = bytes(range(16))
-    steps = bind_lock_steps(0x15, bytes.fromhex("b0e9fe000001"), key)
-    assert [s.hex() for s in steps] == [
-        "0f20031565",
-        "0f20041500" + key[:8].hex(),
-        "0f20041501" + key[8:].hex(),
-        "0f6e01010315b0e9fe000001",
-    ]
-
 
 
 def test_video_timestamps_follow_the_sender_clock(monkeypatch):

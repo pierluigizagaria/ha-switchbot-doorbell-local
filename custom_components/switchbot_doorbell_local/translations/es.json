@@ -83,10 +83,9 @@
         "data": {
           "talk_volume": "Volumen de la voz en el timbre (1-10)",
           "auto_monitor": "Despertar el timbre al abrir el vídeo en directo",
-          "monitor_timeout": "Límite de tiempo del vídeo en directo",
-          "unlock_key": "Tecla de desbloqueo sin cerradura (el Bluetooth de Home Assistant se hace pasar por la cerradura)"
+          "monitor_timeout": "Límite de tiempo del vídeo en directo"
         },
-        "description": "Abrir un vídeo en directo WebRTC puede despertar el timbre. Desactiva el despertar automático en paneles siempre abiertos. Puedes seguir respondiendo a las llamadas de Doorbell Companion. Con la opción de tecla de desbloqueo, el adaptador Bluetooth de Home Assistant se hace pasar por una cerradura SwitchBot vinculada al monitor, en lugar de cualquier cerradura ya vinculada, y cada pulsación de la tecla de desbloqueo del monitor genera un evento."
+        "description": "Abrir un vídeo en directo WebRTC puede despertar el timbre. Desactiva el despertar automático en paneles siempre abiertos. Puedes seguir respondiendo a las llamadas de Doorbell Companion."
       }
     }
   },
@@ -98,17 +97,6 @@
           "event_type": {
             "state": {
               "ring": "Llamada"
-            }
-          }
-        }
-      },
-      "unlock_key": {
-        "name": "Tecla de cerradura",
-        "state_attributes": {
-          "event_type": {
-            "state": {
-              "unlock": "Desbloquear",
-              "lock": "Bloquear"
             }
           }
         }

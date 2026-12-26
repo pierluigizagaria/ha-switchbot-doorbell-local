@@ -30,10 +30,6 @@ _LOGGER = logging.getLogger(__name__)
 KCP_PORT = 43210
 CHANNEL_SD = 1
 CHANNEL_DATA = 2
-# Re-send "lock OK" now and then in case the screen lost it (monitor restart).
-LOCK_HOLD_REFRESH = 600.0
-# The slow report (lock abnormal) follows a fast one by about 10 seconds.
-UNLOCK_KEY_DEBOUNCE = 15.0
 RX_TIMEOUT = 12.0
 KEYFRAME_FAILURE_LIMIT = 3
 MEDIA_RECOVERY_COOLDOWN = 300.0
@@ -56,7 +52,6 @@ class DoorbellState:
     ringing: bool = False
     human: bool = False
     motion: bool = False
-    lock_state: int | None = None
     streaming: bool = False
     video_ready: bool = False
     extra: dict = field(default_factory=dict)
@@ -103,8 +98,6 @@ class RepeaterClient:
         on_video: Callable[[appmsg.AppMessage], None] | None = None,
         on_audio: Callable[[bytes], None] | None = None,
         on_topic: Callable[[str | None, dict | None], None] | None = None,
-        on_unlock_key: Callable[[], None] | None = None,
-        hold_lock_ok: bool = False,
     ) -> None:
         self.host = host
         self.mac = mac
@@ -115,15 +108,6 @@ class RepeaterClient:
         self._on_video = on_video
         self._on_audio = on_audio
         self._on_topic = on_topic
-        self._on_unlock_key = on_unlock_key
-        # Keep the master's screen on "locked" so its unlock key stays usable when
-        # the monitor is bound to a lock that does not exist (see hold_lock_ok docs).
-        self.hold_lock_ok = hold_lock_ok
-        # With no lock answering, the chip's "abnormal" report is the key press.
-        self.abnormal_is_press = True
-        self._last_unlock_key = 0.0
-        self._next_lock_hold = 0.0
-        self.unlock_key_presses = 0
         self.state = DoorbellState()
         self._channels: dict[int, _UdpChannel] = {}
         self._task: asyncio.Task | None = None
@@ -277,9 +261,6 @@ class RepeaterClient:
             if not self.state.connected and all(p.kcp.last_rx > opened for p in self._channels.values()):
                 _LOGGER.info("Monitor confirmed the media and data channels")
                 self._set_connected(True)
-                self._next_lock_hold = 0.0
-            if self.hold_lock_ok and self.state.connected and now >= self._next_lock_hold:
-                self.send_lock_ok()
             await asyncio.sleep(0.02)
         return None
 
@@ -324,12 +305,6 @@ class RepeaterClient:
                 self.state.motion = False
                 self.state.human = False
             self._emit_state()
-
-    def send_lock_ok(self) -> None:
-        """Tell the master's screen the lock is locked and fine (its key stays usable)."""
-        self._next_lock_hold = time.monotonic() + LOCK_HOLD_REFRESH
-        if data := self._channels.get(CHANNEL_DATA):
-            data.kcp.send(appmsg.screen_lock_state(appmsg.SCREEN_LOCK_LOCKED, time.monotonic_ns() // 1000))
 
     def _emit_state(self) -> None:
         if self._on_state:
@@ -438,34 +413,11 @@ class RepeaterClient:
             self.state.human = bool(data.get("human"))
             self.state.motion = bool(data.get("motion"))
             changed = True
-        elif m.topic == "main/hubLockState":
-            self.state.lock_state = data.get("lockState")
-            changed = True
-            if self.hold_lock_ok:
-                # The Bluetooth chip reports after every unlock attempt. With no real
-                # lock that report is "abnormal": it is the press of the screen's key.
-                if self.state.lock_state == appmsg.SCREEN_LOCK_ABNORMAL:
-                    if self.abnormal_is_press:
-                        self._unlock_key()
-                    self.send_lock_ok()
         elif m.topic == "media/stream" and data.get("type") == "pushplay":
             self.state.streaming = True
             changed = True
         if changed:
             self._emit_state()
-
-    def report_unlock_key(self) -> None:
-        """The key was pressed, as seen by the lock the monitor talks to."""
-        self._unlock_key()
-
-    def _unlock_key(self) -> None:
-        now = time.monotonic()
-        if now - self._last_unlock_key < UNLOCK_KEY_DEBOUNCE:
-            return
-        self._last_unlock_key = now
-        self.unlock_key_presses += 1
-        if self._on_unlock_key:
-            self._on_unlock_key()
 
     def _ring(self) -> None:
         now = time.monotonic()

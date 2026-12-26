@@ -83,10 +83,9 @@
         "data": {
           "talk_volume": "Sprechlautstärke an der Türklingel (1-10)",
           "auto_monitor": "Türklingel beim Öffnen des Livebilds aufwecken",
-          "monitor_timeout": "Zeitlimit für das Livebild",
-          "unlock_key": "Entriegelungstaste ohne Schloss (Bluetooth von Home Assistant gibt sich als Schloss aus)"
+          "monitor_timeout": "Zeitlimit für das Livebild"
         },
-        "description": "Das Öffnen eines WebRTC-Livebilds kann die Türklingel aufwecken. Deaktiviere das automatische Aufwecken bei ständig geöffneten Dashboards. Anrufe in Doorbell Companion kannst du weiterhin annehmen. Mit der Option Entriegelungstaste gibt sich der Bluetooth-Adapter von Home Assistant als SwitchBot-Schloss aus, das mit dem Monitor verbunden ist, und ersetzt ein bereits verbundenes Schloss; jeder Druck auf die Entriegelungstaste des Monitors löst ein Ereignis aus."
+        "description": "Das Öffnen eines WebRTC-Livebilds kann die Türklingel aufwecken. Deaktiviere das automatische Aufwecken bei ständig geöffneten Dashboards. Anrufe in Doorbell Companion kannst du weiterhin annehmen."
       }
     }
   },
@@ -98,17 +97,6 @@
           "event_type": {
             "state": {
               "ring": "Klingeln"
-            }
-          }
-        }
-      },
-      "unlock_key": {
-        "name": "Schlosstaste",
-        "state_attributes": {
-          "event_type": {
-            "state": {
-              "unlock": "Entriegeln",
-              "lock": "Verriegeln"
             }
           }
         }
