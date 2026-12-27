@@ -80,17 +80,10 @@
   "options": {
     "step": {
       "init": {
-        "data": {
-          "talk_volume": "Volume de la voix à la sonnette (1-10)",
-          "auto_monitor": "Réveiller la sonnette à l'ouverture de la vidéo en direct",
-          "monitor_timeout": "Durée maximale de la vidéo en direct",
-          "camera_account_username": "Nom d'utilisateur Camera Account",
-          "camera_account_password": "Mot de passe Camera Account"
-        },
-        "description": "Ouvrir une vidéo en direct WebRTC peut réveiller la sonnette. Désactivez le réveil automatique pour les tableaux de bord toujours ouverts. Vous pouvez toujours répondre aux appels de Doorbell Companion.",
-        "data_description": {
-          "camera_account_password": "Laissez vide pour garder le mot de passe enregistré.",
-          "camera_account_username": "Activez Camera Account dans l'app SwitchBot, puis saisissez son nom d'utilisateur et son mot de passe. L'intégration trouve le flux elle-même, réveille la sonnette pour le vérifier et affiche les qualités disponibles. Ajoute une caméra HD avec la vidéo et le son de la sonnette. Videz les deux champs pour la retirer."
+        "title": "SwitchBot Video Doorbell",
+        "menu_options": {
+          "settings": "Paramètres",
+          "hd_stream": "Configurer le flux HD (Camera Account)"
         }
       },
       "camera_quality": {
@@ -99,13 +92,33 @@
         "data": {
           "stream": "Flux"
         }
+      },
+      "settings": {
+        "title": "Paramètres",
+        "description": "Ouvrir une vidéo en direct WebRTC peut réveiller la sonnette. Désactivez le réveil automatique pour les tableaux de bord toujours ouverts. Vous pouvez toujours répondre aux appels de Doorbell Companion.",
+        "data": {
+          "talk_volume": "Volume de la voix à la sonnette (1-10)",
+          "auto_monitor": "Réveiller la sonnette à l'ouverture de la vidéo en direct",
+          "monitor_timeout": "Durée maximale de la vidéo en direct"
+        }
+      },
+      "hd_stream": {
+        "title": "Flux HD (Camera Account)",
+        "description": "Activez **Camera Account** dans l'app SwitchBot, puis saisissez ici son nom d'utilisateur et son mot de passe. À l'envoi, l'intégration réveille elle-même la sonnette, trouve le flux et affiche les qualités disponibles : cela prend jusqu'à environ une minute. Videz les deux champs pour retirer la caméra HD.",
+        "data": {
+          "camera_account_username": "Nom d'utilisateur Camera Account",
+          "camera_account_password": "Mot de passe Camera Account"
+        },
+        "data_description": {
+          "camera_account_password": "Laissez vide pour conserver le mot de passe enregistré."
+        }
       }
     },
     "error": {
       "invalid_auth": "L'écran a refusé le nom d'utilisateur ou le mot de passe Camera Account.",
-      "cannot_connect": "Le flux du moniteur n'a pas répondu. Vérifiez que Camera Account est activé dans l'app SwitchBot, puis réessayez.",
+      "cannot_connect": "Le flux HD du moniteur n'a pas répondu. Vérifiez que Camera Account est activé dans l'app SwitchBot, puis réessayez.",
       "unknown": "Erreur inattendue lors de la vérification du flux.",
-      "doorbell_unknown": "La sonnette n'a rien diffusé en 45 secondes, son adresse n'est donc pas encore connue. Appuyez sur la sonnette ou ouvrez le direct, puis réessayez.",
+      "doorbell_unknown": "Home Assistant ne voit pas l'adresse Bluetooth de la sonnette, l'adresse du flux ne peut donc pas être construite. Vérifiez qu'un adaptateur ou proxy Bluetooth se trouve près de la sonnette, puis réessayez.",
       "not_loaded": "L'intégration ne fonctionne pas. Attendez que le moniteur soit connecté, puis réessayez."
     }
   },

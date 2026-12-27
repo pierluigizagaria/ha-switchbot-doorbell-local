@@ -80,17 +80,10 @@
   "options": {
     "step": {
       "init": {
-        "data": {
-          "talk_volume": "Volumen de la voz en el timbre (1-10)",
-          "auto_monitor": "Despertar el timbre al abrir el vídeo en directo",
-          "monitor_timeout": "Límite de tiempo del vídeo en directo",
-          "camera_account_username": "Usuario de Camera Account",
-          "camera_account_password": "Contraseña de Camera Account"
-        },
-        "description": "Abrir un vídeo en directo WebRTC puede despertar el timbre. Desactiva el despertar automático en paneles siempre abiertos. Puedes seguir respondiendo a las llamadas de Doorbell Companion.",
-        "data_description": {
-          "camera_account_password": "Déjalo vacío para mantener la contraseña guardada.",
-          "camera_account_username": "Activa Camera Account en la app de SwitchBot y luego introduce su usuario y contraseña. La integración encuentra la emisión por sí sola, despierta el timbre para comprobarla y muestra las calidades disponibles. Añade una cámara HD con vídeo y audio del timbre. Vacía ambos campos para quitarla."
+        "title": "SwitchBot Video Doorbell",
+        "menu_options": {
+          "settings": "Ajustes",
+          "hd_stream": "Configurar emisión HD (Camera Account)"
         }
       },
       "camera_quality": {
@@ -99,13 +92,33 @@
         "data": {
           "stream": "Stream"
         }
+      },
+      "settings": {
+        "title": "Ajustes",
+        "description": "Abrir un vídeo en directo WebRTC puede despertar el timbre. Desactiva el despertar automático en paneles siempre abiertos. Puedes seguir respondiendo a las llamadas de Doorbell Companion.",
+        "data": {
+          "talk_volume": "Volumen de la voz en el timbre (1-10)",
+          "auto_monitor": "Despertar el timbre al abrir el vídeo en directo",
+          "monitor_timeout": "Límite de tiempo del vídeo en directo"
+        }
+      },
+      "hd_stream": {
+        "title": "Emisión HD (Camera Account)",
+        "description": "Activa **Camera Account** en la app de SwitchBot y luego introduce aquí su usuario y contraseña. Al enviar, la integración despierta el timbre por sí sola, encuentra la emisión y muestra las calidades disponibles: tarda hasta un minuto aproximadamente. Vacía ambos campos para quitar la cámara HD.",
+        "data": {
+          "camera_account_username": "Usuario de Camera Account",
+          "camera_account_password": "Contraseña de Camera Account"
+        },
+        "data_description": {
+          "camera_account_password": "Déjalo vacío para mantener la contraseña guardada."
+        }
       }
     },
     "error": {
       "invalid_auth": "El monitor rechazó el usuario o la contraseña de Camera Account.",
-      "cannot_connect": "La emisión del monitor no respondió. Comprueba que Camera Account esté activado en la app de SwitchBot y vuelve a intentarlo.",
+      "cannot_connect": "La emisión HD del monitor no respondió. Comprueba que Camera Account esté activado en la app de SwitchBot y vuelve a intentarlo.",
       "unknown": "Error inesperado al comprobar el stream.",
-      "doorbell_unknown": "El timbre no emitió en 45 segundos, así que su dirección aún no se conoce. Pulsa el timbre o abre el directo y vuelve a intentarlo.",
+      "doorbell_unknown": "Home Assistant no ve la dirección Bluetooth del timbre, así que no puede construir la dirección de la emisión. Comprueba que haya un adaptador o proxy Bluetooth cerca del timbre y vuelve a intentarlo.",
       "not_loaded": "La integración no está en marcha. Espera a que el monitor esté conectado y vuelve a intentarlo."
     }
   },

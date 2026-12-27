@@ -28,6 +28,8 @@ from .const import (
     DEFAULT_TALK_VOLUME,
     DOMAIN,
     EVENT_RING,
+    MODEL_OUTDOOR_DOORBELL,
+    SWITCHBOT_SERVICE_UUID,
     signal_ring,
     signal_state,
 )
@@ -35,6 +37,7 @@ from .protocol.blekey import fetch_repeater_info
 from .protocol.bridge import DoorbellBridge
 from .protocol.camera_account import (
     CameraAccountError,
+    CannotConnect,
     DoorbellUnknown,
     InvalidAuth,
     ProbeResult,
@@ -112,28 +115,49 @@ class DoorbellHub:
     def doorbell_id(self) -> str:
         return self.bridge.client.doorbell_id or self.entry.data.get(CONF_DOORBELL_ID, "")
 
+    def _doorbell_candidates(self) -> list[str]:
+        """The doorbell's ID is its Bluetooth address without colons.
+
+        Known from the monitor or from a previous check; otherwise every SwitchBot
+        outdoor unit HA's Bluetooth sees, nearest first. A unit that is not paired
+        with this monitor simply has no stream there.
+        """
+        ids = [v for v in (self.bridge.client.doorbell_id, self.entry.data.get(CONF_DOORBELL_ID, "")) if v]
+        seen = []
+        for info in bluetooth.async_discovered_service_info(self.hass, connectable=False):
+            data = info.service_data.get(SWITCHBOT_SERVICE_UUID)
+            if data and (data[0] & 0x7F) == MODEL_OUTDOOR_DOORBELL:
+                seen.append((info.rssi if info.rssi is not None else -999, info.address.replace(":", "").upper()))
+        for _, mac in sorted(seen, reverse=True):
+            ids.append(mac)
+        return list(dict.fromkeys(ids))
+
     async def async_check_camera_account(
         self, username: str, password: str
     ) -> list[tuple[StreamUrl, ProbeResult]]:
         """Wake the doorbell, then list the streams the monitor serves with this login."""
         loop = asyncio.get_running_loop()
         deadline = loop.time() + CAMERA_CHECK_SECONDS
-        error: CameraAccountError = DoorbellUnknown()
         self.bridge.hold_video(CAMERA_CHECK_SESSION)
         try:
             while True:
-                doorbell_id = self.doorbell_id
-                if doorbell_id:
+                candidates = self._doorbell_candidates()
+                for doorbell_id in candidates:
                     try:
-                        return await discover_account(
+                        found = await discover_account(
                             self.entry.data[CONF_HOST], doorbell_id, username, password, timeout=8
                         )
                     except InvalidAuth:
                         raise
-                    except CameraAccountError as err:
-                        error = err
+                    except CameraAccountError:
+                        continue
+                    if doorbell_id != self.entry.data.get(CONF_DOORBELL_ID):
+                        self.hass.config_entries.async_update_entry(
+                            self.entry, data={**self.entry.data, CONF_DOORBELL_ID: doorbell_id}
+                        )
+                    return found
                 if loop.time() >= deadline:
-                    raise error if self.doorbell_id else DoorbellUnknown()
+                    raise CannotConnect if candidates else DoorbellUnknown()
                 await asyncio.sleep(3)
         finally:
             self.bridge.close_view(CAMERA_CHECK_SESSION)

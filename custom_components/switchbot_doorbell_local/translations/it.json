@@ -80,17 +80,10 @@
   "options": {
     "step": {
       "init": {
-        "data": {
-          "talk_volume": "Volume della voce al campanello (1-10)",
-          "auto_monitor": "Sveglia il campanello aprendo la diretta",
-          "monitor_timeout": "Limite di durata della diretta",
-          "camera_account_username": "Nome utente Camera Account",
-          "camera_account_password": "Password Camera Account"
-        },
-        "description": "La diretta WebRTC può svegliare il campanello. Disattiva il risveglio automatico se usi una dashboard sempre aperta. Puoi comunque rispondere da Doorbell Companion.",
-        "data_description": {
-          "camera_account_password": "Lascia vuoto per mantenere la password salvata.",
-          "camera_account_username": "Attiva Camera Account nell'app SwitchBot, poi inserisci nome utente e password. L'integrazione trova lo stream da sola, sveglia il campanello per verificarlo e mostra le qualità disponibili. Aggiunge una telecamera HD con video e audio del campanello. Svuota entrambi i campi per toglierla."
+        "title": "SwitchBot Video Doorbell",
+        "menu_options": {
+          "settings": "Impostazioni",
+          "hd_stream": "Configura stream HD (Camera Account)"
         }
       },
       "camera_quality": {
@@ -99,13 +92,33 @@
         "data": {
           "stream": "Stream"
         }
+      },
+      "settings": {
+        "title": "Impostazioni",
+        "description": "La diretta WebRTC può svegliare il campanello. Disattiva il risveglio automatico se usi una dashboard sempre aperta. Puoi comunque rispondere da Doorbell Companion.",
+        "data": {
+          "talk_volume": "Volume della voce al campanello (1-10)",
+          "auto_monitor": "Sveglia il campanello aprendo la diretta",
+          "monitor_timeout": "Limite di durata della diretta"
+        }
+      },
+      "hd_stream": {
+        "title": "Stream HD (Camera Account)",
+        "description": "Attiva **Camera Account** nell'app SwitchBot, poi inserisci qui nome utente e password. All'invio l'integrazione sveglia da sola il campanello, trova lo stream e mostra le qualità disponibili: serve fino a circa un minuto. Svuota entrambi i campi per togliere la telecamera HD.",
+        "data": {
+          "camera_account_username": "Nome utente Camera Account",
+          "camera_account_password": "Password Camera Account"
+        },
+        "data_description": {
+          "camera_account_password": "Lascia vuoto per mantenere la password salvata."
+        }
       }
     },
     "error": {
       "invalid_auth": "Il monitor ha rifiutato nome utente o password di Camera Account.",
-      "cannot_connect": "Lo stream del monitor non ha risposto. Verifica che Camera Account sia attivo nell'app SwitchBot e riprova.",
+      "cannot_connect": "Lo stream HD del monitor non ha risposto. Verifica che Camera Account sia attivo nell'app SwitchBot e riprova.",
       "unknown": "Errore imprevisto durante la verifica dello stream.",
-      "doorbell_unknown": "Il campanello non ha trasmesso entro 45 secondi, quindi il suo indirizzo non è ancora noto. Premi il campanello o apri la diretta, poi riprova.",
+      "doorbell_unknown": "Home Assistant non vede l'indirizzo Bluetooth del campanello, quindi non può costruire l'indirizzo dello stream. Verifica che un adattatore o proxy Bluetooth sia vicino al campanello e riprova.",
       "not_loaded": "L'integrazione non è in esecuzione. Attendi che il monitor sia collegato e riprova."
     }
   },

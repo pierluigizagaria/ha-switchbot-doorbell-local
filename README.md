@@ -186,13 +186,13 @@ integration adds a second camera, **HD video**, with that stream.
 
 1. In the SwitchBot app, open the doorbell's settings, turn on **Camera Account**
    and set a username and password.
-2. In Home Assistant, open the integration's options (**Configure**) and enter that
-   username and password. There's no address to copy: the integration builds it from
-   the monitor's address and the doorbell's ID, which it learns the first time the
-   doorbell streams.
-3. On submit, the integration wakes the doorbell, logs in once, and lists the streams
-   the monitor offers with their resolution, codec and frame rate. Pick the one for
-   the HD camera.
+2. In Home Assistant, open the integration's options (**Configure**), choose
+   **Configure HD stream (Camera Account)** and enter that username and password.
+   There's no address to copy: the integration builds it from the monitor's address
+   and the doorbell's Bluetooth address, which HA's Bluetooth already sees.
+3. On submit, the integration wakes the doorbell by itself, logs in once, and lists
+   the streams the monitor offers with their resolution, codec and frame rate. It
+   takes up to about a minute. Pick the one for the HD camera.
 
 To remove the HD camera, clear both fields.
 

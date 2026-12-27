@@ -13,6 +13,9 @@ CONF_MONITOR_TIMEOUT = "monitor_timeout"
 CONF_AUTO_MONITOR = "auto_monitor"
 CONF_CAMERA_URL = "camera_account_url"
 CONF_DOORBELL_ID = "doorbell_id"
+# SwitchBot BLE service data: the first byte (low 7 bits) is the model.
+SWITCHBOT_SERVICE_UUID = "0000fd3d-0000-1000-8000-00805f9b34fb"
+MODEL_OUTDOOR_DOORBELL = 0x39
 CONF_CAMERA_USERNAME = "camera_account_username"
 CONF_CAMERA_PASSWORD = "camera_account_password"
 CONF_CAMERA_INFO = "camera_account_info"

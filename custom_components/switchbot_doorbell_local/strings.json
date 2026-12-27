@@ -80,17 +80,10 @@
   "options": {
     "step": {
       "init": {
-        "data": {
-          "talk_volume": "Talk volume at the doorbell (1-10)",
-          "auto_monitor": "Wake the doorbell when opening live video",
-          "monitor_timeout": "Live view time limit",
-          "camera_account_username": "Camera Account username",
-          "camera_account_password": "Camera Account password"
-        },
-        "description": "Opening a WebRTC live view can wake the doorbell. Disable automatic wake for always-on dashboards. You can still answer Doorbell Companion calls.",
-        "data_description": {
-          "camera_account_password": "Leave empty to keep the saved password.",
-          "camera_account_username": "Turn on Camera Account in the SwitchBot app, then enter its username and password. The integration finds the stream itself, wakes the doorbell to check it, and lists the available qualities. Adds an HD camera with video and doorbell audio. Clear both fields to remove it."
+        "title": "SwitchBot Video Doorbell",
+        "menu_options": {
+          "settings": "Settings",
+          "hd_stream": "Configure HD stream (Camera Account)"
         }
       },
       "camera_quality": {
@@ -99,13 +92,33 @@
         "data": {
           "stream": "Stream"
         }
+      },
+      "settings": {
+        "title": "Settings",
+        "description": "Opening a WebRTC live view can wake the doorbell. Disable automatic wake for always-on dashboards. You can still answer Doorbell Companion calls.",
+        "data": {
+          "talk_volume": "Talk volume at the doorbell (1-10)",
+          "auto_monitor": "Wake the doorbell when opening live video",
+          "monitor_timeout": "Live view time limit"
+        }
+      },
+      "hd_stream": {
+        "title": "HD stream (Camera Account)",
+        "description": "Turn on **Camera Account** in the SwitchBot app, then enter its username and password here. On submit the integration wakes the doorbell by itself, finds the stream and lists the available qualities: it takes up to about a minute. Clear both fields to remove the HD camera.",
+        "data": {
+          "camera_account_username": "Camera Account username",
+          "camera_account_password": "Camera Account password"
+        },
+        "data_description": {
+          "camera_account_password": "Leave empty to keep the saved password."
+        }
       }
     },
     "error": {
       "invalid_auth": "The monitor rejected the Camera Account username or password.",
-      "cannot_connect": "The monitor's stream did not answer. Check that Camera Account is on in the SwitchBot app, then try again.",
+      "cannot_connect": "The monitor's HD stream did not answer. Check that Camera Account is on in the SwitchBot app, then try again.",
       "unknown": "Unexpected error while checking the stream.",
-      "doorbell_unknown": "The doorbell did not stream within 45 seconds, so its address is not known yet. Press the doorbell or open its live view, then try again.",
+      "doorbell_unknown": "The doorbell's Bluetooth address isn't visible to Home Assistant, so the stream address can't be built. Check that a Bluetooth adapter or proxy is near the doorbell, then try again.",
       "not_loaded": "The integration is not running. Wait until the monitor is connected, then try again."
     }
   },

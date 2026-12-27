@@ -80,17 +80,10 @@
   "options": {
     "step": {
       "init": {
-        "data": {
-          "talk_volume": "Sprechlautstärke an der Türklingel (1-10)",
-          "auto_monitor": "Türklingel beim Öffnen des Livebilds aufwecken",
-          "monitor_timeout": "Zeitlimit für das Livebild",
-          "camera_account_username": "Camera-Account-Benutzername",
-          "camera_account_password": "Camera-Account-Passwort"
-        },
-        "description": "Das Öffnen eines WebRTC-Livebilds kann die Türklingel aufwecken. Deaktiviere das automatische Aufwecken bei ständig geöffneten Dashboards. Anrufe in Doorbell Companion kannst du weiterhin annehmen.",
-        "data_description": {
-          "camera_account_password": "Leer lassen, um das gespeicherte Passwort zu behalten.",
-          "camera_account_username": "Aktiviere Camera Account in der SwitchBot-App und gib dann Benutzername und Passwort ein. Die Integration findet den Stream selbst, weckt die Türklingel zur Prüfung und zeigt die verfügbaren Qualitäten. Fügt eine HD-Kamera mit Video und Türklingel-Ton hinzu. Leere beide Felder, um sie zu entfernen."
+        "title": "SwitchBot Video Doorbell",
+        "menu_options": {
+          "settings": "Einstellungen",
+          "hd_stream": "HD-Stream einrichten (Camera Account)"
         }
       },
       "camera_quality": {
@@ -99,13 +92,33 @@
         "data": {
           "stream": "Stream"
         }
+      },
+      "settings": {
+        "title": "Einstellungen",
+        "description": "Das Öffnen eines WebRTC-Livebilds kann die Türklingel aufwecken. Deaktiviere das automatische Aufwecken bei ständig geöffneten Dashboards. Anrufe in Doorbell Companion kannst du weiterhin annehmen.",
+        "data": {
+          "talk_volume": "Sprechlautstärke an der Türklingel (1-10)",
+          "auto_monitor": "Türklingel beim Öffnen des Livebilds aufwecken",
+          "monitor_timeout": "Zeitlimit für das Livebild"
+        }
+      },
+      "hd_stream": {
+        "title": "HD-Stream (Camera Account)",
+        "description": "Aktiviere **Camera Account** in der SwitchBot-App und gib hier Benutzername und Passwort ein. Beim Absenden weckt die Integration die Türklingel selbst, findet den Stream und zeigt die verfügbaren Qualitäten: das dauert bis zu etwa einer Minute. Leere beide Felder, um die HD-Kamera zu entfernen.",
+        "data": {
+          "camera_account_username": "Camera-Account-Benutzername",
+          "camera_account_password": "Camera-Account-Passwort"
+        },
+        "data_description": {
+          "camera_account_password": "Leer lassen, um das gespeicherte Passwort zu behalten."
+        }
       }
     },
     "error": {
       "invalid_auth": "Der Monitor hat Benutzername oder Passwort des Camera Account abgelehnt.",
-      "cannot_connect": "Der Stream des Monitors hat nicht geantwortet. Prüfe, ob Camera Account in der SwitchBot-App aktiv ist, und versuche es erneut.",
+      "cannot_connect": "Der HD-Stream des Monitors hat nicht geantwortet. Prüfe, ob Camera Account in der SwitchBot-App aktiv ist, und versuche es erneut.",
       "unknown": "Unerwarteter Fehler bei der Prüfung des Streams.",
-      "doorbell_unknown": "Die Türklingel hat innerhalb von 45 Sekunden nicht gesendet, daher ist ihre Adresse noch unbekannt. Drücke die Klingel oder öffne die Live-Ansicht und versuche es erneut.",
+      "doorbell_unknown": "Home Assistant sieht die Bluetooth-Adresse der Türklingel nicht, daher kann die Stream-Adresse nicht gebildet werden. Prüfe, ob ein Bluetooth-Adapter oder -Proxy in der Nähe der Klingel ist, und versuche es erneut.",
       "not_loaded": "Die Integration läuft nicht. Warte, bis der Monitor verbunden ist, und versuche es erneut."
     }
   },

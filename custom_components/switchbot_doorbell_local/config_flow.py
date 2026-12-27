@@ -360,28 +360,47 @@ class DoorbellConfigFlow(AbstractOAuth2FlowHandler, domain=DOMAIN):
 
 
 class DoorbellOptionsFlow(OptionsFlow):
+    """Two sections: the bridge settings, and the optional HD stream (Camera Account)."""
+
     def __init__(self) -> None:
-        self._options: dict[str, Any] = {}
         self._streams: list = []
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        return self.async_show_menu(step_id="init", menu_options=["settings", "hd_stream"])
+
+    async def async_step_settings(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         current = self.config_entry.options
+        if user_input is not None:
+            camera = {key: current[key] for key in CAMERA_KEYS if key in current}
+            return self.async_create_entry(
+                data={
+                    CONF_TALK_VOLUME: int(user_input[CONF_TALK_VOLUME]),
+                    CONF_AUTO_MONITOR: user_input[CONF_AUTO_MONITOR],
+                    CONF_MONITOR_TIMEOUT: int(user_input[CONF_MONITOR_TIMEOUT]),
+                    **camera,
+                }
+            )
+        schema = {
+            vol.Required(
+                CONF_TALK_VOLUME, default=current.get(CONF_TALK_VOLUME, DEFAULT_TALK_VOLUME),
+            ): NumberSelector(NumberSelectorConfig(min=1, max=10, step=1)),
+            vol.Required(CONF_AUTO_MONITOR, default=current.get(CONF_AUTO_MONITOR, True)): BooleanSelector(),
+            vol.Required(
+                CONF_MONITOR_TIMEOUT, default=current.get(CONF_MONITOR_TIMEOUT, DEFAULT_MONITOR_TIMEOUT),
+            ): NumberSelector(NumberSelectorConfig(min=30, max=300, step=30, unit_of_measurement="s")),
+        }
+        return self.async_show_form(step_id="settings", data_schema=vol.Schema(schema))
+
+    async def async_step_hd_stream(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        current = self.config_entry.options
+        others = {key: value for key, value in current.items() if key not in CAMERA_KEYS}
         errors: dict[str, str] = {}
         if user_input is not None:
-            self._options = {
-                CONF_TALK_VOLUME: int(user_input[CONF_TALK_VOLUME]),
-                CONF_AUTO_MONITOR: user_input[CONF_AUTO_MONITOR],
-                CONF_MONITOR_TIMEOUT: int(user_input[CONF_MONITOR_TIMEOUT]),
-            }
             username = (user_input.get(CONF_CAMERA_USERNAME) or "").strip()
             password = user_input.get(CONF_CAMERA_PASSWORD) or ""
             if not username and not password:
                 # No login: no HD camera.
-                return self.async_create_entry(data=self._options)
-            if username == current.get(CONF_CAMERA_USERNAME) and not password and current.get(CONF_CAMERA_URL):
-                # Only the other options changed: keep the checked stream, don't wake the doorbell.
-                kept = {key: current[key] for key in CAMERA_KEYS if key in current}
-                return self.async_create_entry(data={**self._options, **kept})
+                return self.async_create_entry(data=others)
             # The password field is never prefilled: blank keeps the saved one.
             password = password or current.get(CONF_CAMERA_PASSWORD, "")
             hub = getattr(self.config_entry, "runtime_data", None)
@@ -391,36 +410,27 @@ class DoorbellOptionsFlow(OptionsFlow):
                 try:
                     self._streams = await hub.async_check_camera_account(username, password)
                 except CameraAccountError as err:
-                    errors[CONF_CAMERA_USERNAME] = err.reason
+                    errors["base"] = err.reason
                 except Exception as err:  # noqa: BLE001
                     _LOGGER.error("Camera Account check failed (%s)", type(err).__name__)
-                    errors[CONF_CAMERA_USERNAME] = "unknown"
+                    errors["base"] = "unknown"
                 else:
                     return await self.async_step_camera_quality()
-        values = user_input or current
-        schema = {
-            vol.Required(
-                CONF_TALK_VOLUME, default=values.get(CONF_TALK_VOLUME, DEFAULT_TALK_VOLUME),
-            ): NumberSelector(NumberSelectorConfig(min=1, max=10, step=1)),
-            vol.Required(CONF_AUTO_MONITOR, default=values.get(CONF_AUTO_MONITOR, True)): BooleanSelector(),
-            vol.Required(
-                CONF_MONITOR_TIMEOUT, default=values.get(CONF_MONITOR_TIMEOUT, DEFAULT_MONITOR_TIMEOUT),
-            ): NumberSelector(NumberSelectorConfig(min=30, max=300, step=30, unit_of_measurement="s")),
-        }
-        schema.update(camera_account_schema(values).schema)
-        return self.async_show_form(step_id="init", data_schema=vol.Schema(schema), errors=errors)
+        return self.async_show_form(
+            step_id="hd_stream", data_schema=camera_account_schema(user_input or current), errors=errors,
+            last_step=False,
+        )
 
     async def async_step_camera_quality(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         if user_input is not None:
-            return self._save(*pick_stream(self._streams, user_input))
+            stream, info = pick_stream(self._streams, user_input)
+            others = {key: value for key, value in self.config_entry.options.items() if key not in CAMERA_KEYS}
+            return self.async_create_entry(data={**others, **camera_options(stream, info, self._streams)})
         default = self.config_entry.options.get(CONF_CAMERA_URL)
         return self.async_show_form(
             step_id="camera_quality", data_schema=quality_schema(self._streams, default),
             description_placeholders={"streams": streams_text(self._streams)},
         )
-
-    def _save(self, stream, info) -> ConfigFlowResult:
-        return self.async_create_entry(data={**self._options, **camera_options(stream, info, self._streams)})
 
 
 # -- Camera Account helpers shared by setup and options ----------------------
