@@ -60,7 +60,11 @@ class _SessionProvider:
 async def async_setup_entry(
     hass: HomeAssistant, entry: DoorbellConfigEntry, async_add_entities: AddConfigEntryEntitiesCallback
 ) -> None:
-    async_add_entities([DoorbellCamera(entry.runtime_data)])
+    hub = entry.runtime_data
+    entities: list[Camera] = [DoorbellCamera(hub)]
+    if hub.camera_account is not None:
+        entities.append(CameraAccountCamera(hub))
+    async_add_entities(entities)
 
 
 class DoorbellCamera(DoorbellEntity, Camera):
@@ -132,4 +136,26 @@ class DoorbellCamera(DoorbellEntity, Camera):
         return self.hub.stream_url
 
     async def async_camera_image(self, width: int | None = None, height: int | None = None) -> bytes | None:
+        return await self.hub.async_snapshot()
+
+
+class CameraAccountCamera(DoorbellEntity, Camera):
+    """The monitor's own RTSP stream (SwitchBot Camera Account), usually higher resolution.
+
+    Video and the doorbell's audio only: talk-back stays on the main camera.
+    """
+
+    _attr_supported_features = CameraEntityFeature.STREAM
+
+    def __init__(self, hub) -> None:
+        DoorbellEntity.__init__(self, hub, "camera_hd")
+        Camera.__init__(self)
+
+    async def stream_source(self) -> str | None:
+        stream = self.hub.camera_account
+        return stream.with_login() if stream else None
+
+    async def async_camera_image(self, width: int | None = None, height: int | None = None) -> bytes | None:
+        # Reuse the main camera's still: polling this stream for thumbnails would keep
+        # waking the battery-powered doorbell.
         return await self.hub.async_snapshot()

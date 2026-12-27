@@ -11,7 +11,9 @@ role the monitor's firmware offers to extra indoor screens, and gets:
 
 There is no SwitchBot cloud at runtime, no Camera Account or RTSP setup on the
 device, and no extra hardware: only Home Assistant's Bluetooth (local adapter
-or ESPHome proxy) and your network.
+or ESPHome proxy) and your network. If you do turn on Camera Account, the
+integration can add the monitor's own RTSP stream as an optional
+[HD camera](#optional-hd-camera-camera-account).
 
 The interface is available in English, Italian, German, French and Spanish.
 
@@ -175,11 +177,41 @@ It doesn't fire this integration's doorbell event, so it doesn't start a second
 call on your phone. The monitor rings at most once every 5 seconds, and not while
 it is on silent.
 
+### Optional HD camera (Camera Account)
+
+The secondary-monitor link carries the stream the doorbell sends the monitor's
+480×272 screen: 640×360. The monitor also has its own RTSP server, which
+SwitchBot switches on from the app as **Camera Account**. When you set it up, the
+integration adds a second camera, **HD video**, with that stream.
+
+1. In the SwitchBot app, open the doorbell's settings, turn on **Camera Account**
+   and set a username and password.
+2. Copy the stream URL the app shows (`rtsp://…/<doorbell MAC>/live1`).
+3. Enter it with the username and password during setup, or later in the
+   integration's options. The integration logs in once to check it, then lists the
+   streams the monitor offers with their resolution, codec and frame rate. Pick the
+   one for the HD camera.
+
+Good to know:
+
+- The HD camera has video and the doorbell's audio. Talk-back stays on the main
+  camera, and so do Doorbell Companion calls.
+- Its still image is the main camera's, so a dashboard thumbnail doesn't keep
+  waking the doorbell. Opening the HD stream does wake it, like the app's live view:
+  don't record it around the clock on a battery doorbell.
+- The stream is plain RTSP on your network with a password, which SwitchBot itself
+  describes as less secure than its encrypted video. The login is stored in the
+  config entry like other Home Assistant credentials and is removed from
+  diagnostics and logs.
+- Leave the URL empty in the options to remove the HD camera. The password field
+  is never shown back: leave it empty to keep the saved one.
+
 ## Entities and options
 
 | Entity | Notes |
 |---|---|
 | `camera.*` | live view, and a snapshot cached at each ring |
+| `camera.*_hd_video` | optional, only with Camera Account: the monitor's RTSP stream |
 | `event.*` | **Doorbell** (`ring`) |
 | `button.*` | **Ring monitor**: makes the indoor monitor ring and open its call screen |
 | `binary_sensor.*` | connected to monitor, live stream, call answered, talking from Home Assistant, motion, person |
@@ -193,6 +225,7 @@ config entry ID and the device ID.
 | Talk volume at the doorbell | 5 | speaker volume for your voice, 1–10 |
 | Wake the doorbell when opening live video | on | a live view wakes the doorbell |
 | Live view time limit | 120 s | how long one live view keeps the doorbell awake |
+| Camera Account stream URL, username, password | empty | adds the **HD video** camera; see [Optional HD camera](#optional-hd-camera-camera-account) |
 
 ## Troubleshooting
 

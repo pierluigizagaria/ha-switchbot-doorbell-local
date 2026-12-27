@@ -7,6 +7,8 @@ from ipaddress import IPv4Address
 import logging
 import re
 import secrets
+import time
+from collections.abc import Mapping
 from typing import Any
 
 from switchbot import SwitchbotAuthenticationError, SwitchbotLock
@@ -27,6 +29,7 @@ from homeassistant.helpers.selector import (
     BooleanSelector,
     NumberSelector,
     NumberSelectorConfig,
+    SelectOptionDict,
     SelectSelector,
     SelectSelectorConfig,
     SelectSelectorMode,
@@ -37,6 +40,11 @@ from homeassistant.helpers.selector import (
 
 from .const import (
     CONF_AUTO_MONITOR,
+    CONF_CAMERA_INFO,
+    CONF_CAMERA_STREAMS,
+    CONF_CAMERA_PASSWORD,
+    CONF_CAMERA_URL,
+    CONF_CAMERA_USERNAME,
     CONF_BLE_ADDRESS,
     CONF_ENCRYPTION_KEY,
     CONF_KEY_ID,
@@ -47,6 +55,13 @@ from .const import (
     DEFAULT_TALK_VOLUME,
     DOMAIN,
 )
+from .protocol.camera_account import (
+    CameraAccountError,
+    best_stream,
+    stream_label,
+    stream_name,
+)
+from .protocol.camera_account import discover as camera_account_discover
 from .protocol.blekey import BleKeyError, fetch_repeater_info
 from .protocol.handshake import HandshakeError, handshake
 
@@ -59,6 +74,15 @@ except ImportError:  # Older Core versions lack the SwitchBot OAuth provider.
     switchbot_oauth = None
 
 _LOGGER = logging.getLogger(__name__)
+
+# How long the monitor session validated during setup can be handed to the integration.
+SESSION_HANDOFF_SECONDS = 10
+# Setup already uses these keys for the monitor and the SwitchBot sign-in.
+SETUP_CAMERA_ERRORS = {
+    "cannot_connect": "camera_unreachable",
+    "invalid_auth": "camera_invalid_auth",
+    "invalid_url": "camera_invalid_url",
+}
 
 SWITCHBOT_SERVICE = "0000fd3d-0000-1000-8000-00805f9b34fb"
 INDOOR_MONITOR = 0x3A
@@ -100,6 +124,9 @@ class DoorbellConfigFlow(AbstractOAuth2FlowHandler, domain=DOMAIN):
         super().__init__()
         self._data: dict[str, Any] = {}
         self._monitors: list[str] = []
+        self._entry_data: dict[str, Any] = {}
+        self._session: tuple | None = None
+        self._streams: list = []
 
     @property
     def logger(self) -> logging.Logger:
@@ -302,20 +329,61 @@ class DoorbellConfigFlow(AbstractOAuth2FlowHandler, domain=DOMAIN):
         except Exception as err:  # noqa: BLE001
             _LOGGER.error("Monitor validation failed (%s)", type(err).__name__)
             return fail("unknown")
-        # Hand off the already validated session once, without putting it in entry.data.
-        # A cancelled/failed setup must not leave the session material behind.
-        pending = self.hass.data.setdefault(DOMAIN, {})
-        pending[repeater_mac] = (info.key, iv)
-        self.hass.loop.call_later(10, pending.pop, repeater_mac, None)
+        self._entry_data = {
+            CONF_HOST: host,
+            CONF_BLE_ADDRESS: address,
+            CONF_KEY_ID: key_id,
+            CONF_ENCRYPTION_KEY: enc,
+            CONF_REPEATER_MAC: repeater_mac,
+        }
+        self._session = (info.key, iv, time.monotonic())
+        return await self.async_step_camera_account()
+
+    async def async_step_camera_account(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Optional: the monitor's own higher-resolution stream (Camera Account)."""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            if not (user_input.get(CONF_CAMERA_URL) or "").strip():
+                return self._finish({})
+            try:
+                self._streams = await camera_account_discover(
+                    user_input[CONF_CAMERA_URL], user_input.get(CONF_CAMERA_USERNAME, ""),
+                    user_input.get(CONF_CAMERA_PASSWORD, ""),
+                )
+            except CameraAccountError as err:
+                errors[CONF_CAMERA_URL] = SETUP_CAMERA_ERRORS[err.reason]
+            except Exception as err:  # noqa: BLE001
+                _LOGGER.error("Camera Account check failed (%s)", type(err).__name__)
+                errors[CONF_CAMERA_URL] = "unknown"
+            else:
+                return await self.async_step_camera_quality()
+        return self.async_show_form(
+            step_id="camera_account", data_schema=camera_account_schema(user_input or {}), errors=errors,
+            last_step=False,
+        )
+
+    async def async_step_camera_quality(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        if user_input is not None:
+            return self._finish(camera_options(*pick_stream(self._streams, user_input), self._streams))
+        return self.async_show_form(
+            step_id="camera_quality", data_schema=quality_schema(self._streams),
+            description_placeholders={"streams": streams_text(self._streams)},
+        )
+
+    def _finish(self, options: dict[str, Any]) -> ConfigFlowResult:
+        key, iv, validated = self._session
+        self._session = None
+        # Hand off the validated session once, without putting it in entry.data, and only
+        # while it is fresh. Otherwise the integration asks the monitor for a new key.
+        if time.monotonic() - validated < SESSION_HANDOFF_SECONDS:
+            pending = self.hass.data.setdefault(DOMAIN, {})
+            repeater_mac = self._entry_data[CONF_REPEATER_MAC]
+            pending[repeater_mac] = (key, iv)
+            self.hass.loop.call_later(10, pending.pop, repeater_mac, None)
         return self.async_create_entry(
-            title=f"SwitchBot Video Doorbell ({address[-5:]})",
-            data={
-                CONF_HOST: host,
-                CONF_BLE_ADDRESS: address,
-                CONF_KEY_ID: key_id,
-                CONF_ENCRYPTION_KEY: enc,
-                CONF_REPEATER_MAC: repeater_mac,
-            },
+            title=f"SwitchBot Video Doorbell ({self._entry_data[CONF_BLE_ADDRESS][-5:]})",
+            data=self._entry_data,
+            options=options,
         )
 
     def _manual_form(self, errors: dict) -> ConfigFlowResult:
@@ -331,28 +399,123 @@ class DoorbellConfigFlow(AbstractOAuth2FlowHandler, domain=DOMAIN):
 
 
 class DoorbellOptionsFlow(OptionsFlow):
+    def __init__(self) -> None:
+        self._options: dict[str, Any] = {}
+        self._streams: list = []
+
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        current = self.config_entry.options
+        errors: dict[str, str] = {}
         if user_input is not None:
-            return self.async_create_entry(data={
+            self._options = {
                 CONF_TALK_VOLUME: int(user_input[CONF_TALK_VOLUME]),
                 CONF_AUTO_MONITOR: user_input[CONF_AUTO_MONITOR],
                 CONF_MONITOR_TIMEOUT: int(user_input[CONF_MONITOR_TIMEOUT]),
-            })
+            }
+            url = (user_input.get(CONF_CAMERA_URL) or "").strip()
+            if not url:
+                return self.async_create_entry(data=self._options)
+            unchanged = (
+                url == current.get(CONF_CAMERA_URL)
+                and (user_input.get(CONF_CAMERA_USERNAME) or "").strip() == current.get(CONF_CAMERA_USERNAME, "")
+                and not user_input.get(CONF_CAMERA_PASSWORD)
+            )
+            if unchanged:
+                # Only the other options changed: keep the checked stream, don't wake the doorbell.
+                kept = {key: current[key] for key in CAMERA_KEYS if key in current}
+                return self.async_create_entry(data={**self._options, **kept})
+            try:
+                self._streams = await camera_account_discover(
+                    url,
+                    user_input.get(CONF_CAMERA_USERNAME, ""),
+                    user_input.get(CONF_CAMERA_PASSWORD, ""),
+                    # The password field is never prefilled: blank keeps the saved one.
+                    current.get(CONF_CAMERA_PASSWORD, ""),
+                )
+            except CameraAccountError as err:
+                errors[CONF_CAMERA_URL] = err.reason
+            except Exception as err:  # noqa: BLE001
+                _LOGGER.error("Camera Account check failed (%s)", type(err).__name__)
+                errors[CONF_CAMERA_URL] = "unknown"
+            else:
+                return await self.async_step_camera_quality()
+        values = user_input or current
+        schema = {
+            vol.Required(
+                CONF_TALK_VOLUME, default=values.get(CONF_TALK_VOLUME, DEFAULT_TALK_VOLUME),
+            ): NumberSelector(NumberSelectorConfig(min=1, max=10, step=1)),
+            vol.Required(CONF_AUTO_MONITOR, default=values.get(CONF_AUTO_MONITOR, True)): BooleanSelector(),
+            vol.Required(
+                CONF_MONITOR_TIMEOUT, default=values.get(CONF_MONITOR_TIMEOUT, DEFAULT_MONITOR_TIMEOUT),
+            ): NumberSelector(NumberSelectorConfig(min=30, max=300, step=30, unit_of_measurement="s")),
+        }
+        schema.update(camera_account_schema(values).schema)
+        return self.async_show_form(step_id="init", data_schema=vol.Schema(schema), errors=errors)
+
+    async def async_step_camera_quality(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        if user_input is not None:
+            return self._save(*pick_stream(self._streams, user_input))
+        default = self.config_entry.options.get(CONF_CAMERA_URL)
         return self.async_show_form(
-            step_id="init",
-            data_schema=vol.Schema(
-                {
-                    vol.Required(
-                        CONF_TALK_VOLUME,
-                        default=self.config_entry.options.get(CONF_TALK_VOLUME, DEFAULT_TALK_VOLUME),
-                    ): NumberSelector(NumberSelectorConfig(min=1, max=10, step=1)),
-                    vol.Required(
-                        CONF_AUTO_MONITOR, default=self.config_entry.options.get(CONF_AUTO_MONITOR, True)
-                    ): BooleanSelector(),
-                    vol.Required(
-                        CONF_MONITOR_TIMEOUT,
-                        default=self.config_entry.options.get(CONF_MONITOR_TIMEOUT, DEFAULT_MONITOR_TIMEOUT),
-                    ): NumberSelector(NumberSelectorConfig(min=30, max=300, step=30, unit_of_measurement="s")),
-                }
-            ),
+            step_id="camera_quality", data_schema=quality_schema(self._streams, default),
+            description_placeholders={"streams": streams_text(self._streams)},
         )
+
+    def _save(self, stream, info) -> ConfigFlowResult:
+        return self.async_create_entry(data={**self._options, **camera_options(stream, info, self._streams)})
+
+
+# -- Camera Account helpers shared by setup and options ----------------------
+
+CONF_STREAM = "stream"
+CAMERA_KEYS = (CONF_CAMERA_URL, CONF_CAMERA_USERNAME, CONF_CAMERA_PASSWORD, CONF_CAMERA_INFO, CONF_CAMERA_STREAMS)
+
+
+def camera_account_schema(values: Mapping[str, Any]) -> vol.Schema:
+    return vol.Schema(
+        {
+            vol.Optional(
+                CONF_CAMERA_URL, description={"suggested_value": values.get(CONF_CAMERA_URL, "")}
+            ): TextSelector(TextSelectorConfig(type=TextSelectorType.URL)),
+            vol.Optional(
+                CONF_CAMERA_USERNAME, description={"suggested_value": values.get(CONF_CAMERA_USERNAME, "")}
+            ): TextSelector(),
+            vol.Optional(CONF_CAMERA_PASSWORD): TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD)),
+        }
+    )
+
+
+def quality_schema(streams: list, default: str | None = None) -> vol.Schema:
+    options = [SelectOptionDict(value=stream.url, label=stream_label(stream, info)) for stream, info in streams]
+    urls = [stream.url for stream, _ in streams]
+    if default not in urls:
+        default = best_stream(streams)[0].url
+    return vol.Schema(
+        {
+            vol.Required(CONF_STREAM, default=default): SelectSelector(
+                SelectSelectorConfig(options=options, mode=SelectSelectorMode.LIST)
+            )
+        }
+    )
+
+
+def streams_text(streams: list) -> str:
+    return "\n".join(f"- {stream_label(stream, info)}" for stream, info in streams)
+
+
+def pick_stream(streams: list, user_input: Mapping[str, Any]):
+    chosen = user_input.get(CONF_STREAM)
+    for stream, info in streams:
+        if stream.url == chosen:
+            return stream, info
+    return best_stream(streams)
+
+
+def camera_options(stream, info, streams: list) -> dict[str, Any]:
+    return {
+        CONF_CAMERA_URL: stream.url,
+        CONF_CAMERA_USERNAME: stream.username,
+        CONF_CAMERA_PASSWORD: stream.password,
+        CONF_CAMERA_INFO: {"path": stream_name(stream), **info.as_dict()},
+        CONF_CAMERA_STREAMS: [{"path": stream_name(s), **i.as_dict()} for s, i in streams],
+    }

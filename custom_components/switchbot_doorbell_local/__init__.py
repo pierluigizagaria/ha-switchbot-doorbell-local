@@ -32,6 +32,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: DoorbellConfigEntry) -> 
     old_id = registry.async_get_entity_id(Platform.EVENT, DOMAIN, f"{hub.ble_address}_unlock_key")
     if old_id and (old := registry.async_get(old_id)) and old.config_entry_id == entry.entry_id:
         registry.async_remove(old_id)
+    hd_id = registry.async_get_entity_id(Platform.CAMERA, DOMAIN, f"{hub.ble_address}_camera_hd")
+    if hd_id and hub.camera_account is None and (hd := registry.async_get(hd_id)) and hd.config_entry_id == entry.entry_id:
+        registry.async_remove(hd_id)
     entry.async_on_unload(entry.add_update_listener(_reload))
     return True
 

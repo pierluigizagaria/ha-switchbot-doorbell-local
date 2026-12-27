@@ -15,6 +15,9 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from .const import (
     CONF_AUTO_MONITOR,
     CONF_BLE_ADDRESS,
+    CONF_CAMERA_PASSWORD,
+    CONF_CAMERA_URL,
+    CONF_CAMERA_USERNAME,
     CONF_ENCRYPTION_KEY,
     CONF_KEY_ID,
     CONF_MONITOR_TIMEOUT,
@@ -29,6 +32,7 @@ from .const import (
 )
 from .protocol.blekey import fetch_repeater_info
 from .protocol.bridge import DoorbellBridge
+from .protocol.camera_account import CameraAccountError, StreamUrl, parse_stream_url
 from .protocol.client import DoorbellState
 
 _LOGGER = logging.getLogger(__name__)
@@ -73,6 +77,19 @@ class DoorbellHub:
     @property
     def stream_url(self) -> str:
         return self.bridge.stream_url
+
+    @property
+    def camera_account(self) -> StreamUrl | None:
+        """The monitor's own RTSP stream, when Camera Account is configured."""
+        url = self.options.get(CONF_CAMERA_URL)
+        if not url:
+            return None
+        try:
+            return parse_stream_url(
+                url, self.options.get(CONF_CAMERA_USERNAME, ""), self.options.get(CONF_CAMERA_PASSWORD, "")
+            )
+        except CameraAccountError:
+            return None
 
     async def async_start(self) -> None:
         session = self.hass.data.get(DOMAIN, {}).pop(self.entry.data[CONF_REPEATER_MAC], None)

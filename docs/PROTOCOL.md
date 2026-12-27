@@ -147,3 +147,21 @@ secondary:
 
 The chip state maps as 0 → 3, 2 → 4, 1 or 3 → 2. The integration ignores this
 topic.
+
+## Camera Account (the monitor's RTSP server)
+
+Camera Account is switched on from the SwitchBot app, through the cloud. The
+monitor then runs an RTSP server (`kvs_app`) on TCP 554 of the home network.
+
+- The monitor reports one URL per doorbell to the app as `rtspSubUrl`, built as
+  `rtsp://<user>:<password>@<monitor IP>:554/<doorbell MAC>/live1`. In this
+  firmware "sub" means the doorbell (the monitor is the "hub"), not a lower
+  quality.
+- `kvs_app` takes the whole path after the host as the stream name, and keeps
+  one writer per configured camera (`rtspConfig` entries: `mac`, `enabled`,
+  `username`, `password`).
+- Login is Basic or Digest (MD5). DESCRIBE answers with an SDP carrying the
+  H.264 SPS, which is where the integration reads the resolution.
+- The secondary-monitor link can't carry this stream: the main monitor forwards
+  the doorbell's data to secondaries only on the SD channel
+  (`RepeaterApp_send_kcp_data_to_slave` → channel 1).

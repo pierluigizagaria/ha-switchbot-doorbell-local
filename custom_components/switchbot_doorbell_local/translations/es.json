@@ -51,6 +51,22 @@
       "auth": {
         "title": "Iniciar sesión con SwitchBot",
         "description": "Completa el inicio de sesión en la ventana de SwitchBot."
+      },
+      "camera_account": {
+        "title": "Camera Account (opcional)",
+        "description": "La integración ya te da una cámara desde el enlace de monitor secundario (640×360, con intercomunicador). Si activas **Camera Account** en la app de SwitchBot, el monitor también sirve el timbre por RTSP, quizá a mayor resolución. Copia la URL del stream que muestra la app, con usuario y contraseña. Déjalo vacío para omitirlo; puedes añadirlo después desde las opciones.",
+        "data": {
+          "camera_account_url": "URL del stream de Camera Account (opcional)",
+          "camera_account_username": "Usuario de Camera Account",
+          "camera_account_password": "Contraseña de Camera Account"
+        }
+      },
+      "camera_quality": {
+        "title": "Stream de Camera Account",
+        "description": "Streams que ofrece el monitor:\n{streams}\n\nElige el de la cámara **Vídeo HD**. El intercomunicador sigue en la cámara principal.",
+        "data": {
+          "stream": "Stream"
+        }
       }
     },
     "error": {
@@ -62,7 +78,10 @@
       "cannot_connect": "El monitor no ha aceptado la conexión como monitor secundario",
       "unknown": "Error inesperado",
       "invalid_auth": "No se ha podido iniciar sesión en SwitchBot. Comprueba tus credenciales e inténtalo de nuevo.",
-      "no_monitor_ip": "El monitor no ha indicado una dirección IP válida. Vuelve a iniciar la configuración e introduce la dirección IP del monitor."
+      "no_monitor_ip": "El monitor no ha indicado una dirección IP válida. Vuelve a iniciar la configuración e introduce la dirección IP del monitor.",
+      "camera_unreachable": "El stream del monitor no respondió. Comprueba que Camera Account está activado y que la dirección es correcta. Si el timbre está dormido, abre su directo y vuelve a intentarlo.",
+      "camera_invalid_auth": "El monitor rechazó el usuario o la contraseña de Camera Account.",
+      "camera_invalid_url": "Introduce una dirección rtsp://."
     },
     "abort": {
       "already_configured": "Este monitor ya está configurado",
@@ -83,10 +102,30 @@
         "data": {
           "talk_volume": "Volumen de la voz en el timbre (1-10)",
           "auto_monitor": "Despertar el timbre al abrir el vídeo en directo",
-          "monitor_timeout": "Límite de tiempo del vídeo en directo"
+          "monitor_timeout": "Límite de tiempo del vídeo en directo",
+          "camera_account_url": "URL del stream de Camera Account (opcional)",
+          "camera_account_username": "Usuario de Camera Account",
+          "camera_account_password": "Contraseña de Camera Account"
         },
-        "description": "Abrir un vídeo en directo WebRTC puede despertar el timbre. Desactiva el despertar automático en paneles siempre abiertos. Puedes seguir respondiendo a las llamadas de Doorbell Companion."
+        "description": "Abrir un vídeo en directo WebRTC puede despertar el timbre. Desactiva el despertar automático en paneles siempre abiertos. Puedes seguir respondiendo a las llamadas de Doorbell Companion.",
+        "data_description": {
+          "camera_account_url": "Activa Camera Account en la app de SwitchBot y copia la URL del stream que muestra (rtsp://…). Añade una cámara de mayor resolución, solo vídeo y audio del timbre. Déjalo vacío para quitarla.",
+          "camera_account_password": "Déjalo vacío para mantener la contraseña guardada."
+        }
+      },
+      "camera_quality": {
+        "title": "Stream de Camera Account",
+        "description": "Streams que ofrece el monitor:\n{streams}\n\nElige el de la cámara **Vídeo HD**. El intercomunicador sigue en la cámara principal.",
+        "data": {
+          "stream": "Stream"
+        }
       }
+    },
+    "error": {
+      "invalid_url": "Introduce una dirección rtsp://.",
+      "invalid_auth": "El monitor rechazó el usuario o la contraseña de Camera Account.",
+      "cannot_connect": "El stream del monitor no respondió. Comprueba que Camera Account está activado y que la dirección es correcta. Si el timbre está dormido, abre su directo y vuelve a intentarlo.",
+      "unknown": "Error inesperado al comprobar el stream."
     }
   },
   "entity": {
@@ -133,6 +172,11 @@
     "button": {
       "ring_monitor": {
         "name": "Hacer sonar el monitor"
+      }
+    },
+    "camera": {
+      "camera_hd": {
+        "name": "Vídeo HD"
       }
     }
   },

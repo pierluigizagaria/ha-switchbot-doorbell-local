@@ -51,6 +51,22 @@
       "auth": {
         "title": "Accedi con SwitchBot",
         "description": "Completa l'accesso nella finestra di SwitchBot."
+      },
+      "camera_account": {
+        "title": "Camera Account (facoltativo)",
+        "description": "L'integrazione ti dà già una telecamera dal collegamento da monitor secondario (640×360, con interfono). Se attivi **Camera Account** nell'app SwitchBot, il monitor serve il campanello anche in RTSP, forse a risoluzione più alta. Copia l'URL dello stream che mostra l'app, con nome utente e password. Lascia vuoto per saltare: puoi aggiungerlo dopo dalle opzioni.",
+        "data": {
+          "camera_account_url": "URL dello stream Camera Account (facoltativo)",
+          "camera_account_username": "Nome utente Camera Account",
+          "camera_account_password": "Password Camera Account"
+        }
+      },
+      "camera_quality": {
+        "title": "Stream Camera Account",
+        "description": "Stream offerti dal monitor:\n{streams}\n\nScegli quello per la telecamera **Video HD**. L'interfono resta sulla telecamera principale.",
+        "data": {
+          "stream": "Stream"
+        }
       }
     },
     "error": {
@@ -62,7 +78,10 @@
       "cannot_connect": "Il monitor non ha accettato la connessione da monitor secondario",
       "unknown": "Errore inatteso",
       "invalid_auth": "Accesso a SwitchBot non riuscito. Verifica le credenziali e riprova.",
-      "no_monitor_ip": "Il monitor non ha fornito un IP valido. Ripeti la configurazione indicando il suo IP."
+      "no_monitor_ip": "Il monitor non ha fornito un IP valido. Ripeti la configurazione indicando il suo IP.",
+      "camera_unreachable": "Lo stream del monitor non ha risposto. Controlla che Camera Account sia attivo e che l'indirizzo sia giusto. Se il campanello dorme, apri la sua diretta e riprova.",
+      "camera_invalid_auth": "Il monitor ha rifiutato nome utente o password di Camera Account.",
+      "camera_invalid_url": "Inserisci un indirizzo rtsp://."
     },
     "abort": {
       "already_configured": "Questo monitor è già configurato",
@@ -83,10 +102,30 @@
         "data": {
           "talk_volume": "Volume della voce al campanello (1-10)",
           "auto_monitor": "Sveglia il campanello aprendo la diretta",
-          "monitor_timeout": "Limite di durata della diretta"
+          "monitor_timeout": "Limite di durata della diretta",
+          "camera_account_url": "URL dello stream Camera Account (facoltativo)",
+          "camera_account_username": "Nome utente Camera Account",
+          "camera_account_password": "Password Camera Account"
         },
-        "description": "La diretta WebRTC può svegliare il campanello. Disattiva il risveglio automatico se usi una dashboard sempre aperta. Puoi comunque rispondere da Doorbell Companion."
+        "description": "La diretta WebRTC può svegliare il campanello. Disattiva il risveglio automatico se usi una dashboard sempre aperta. Puoi comunque rispondere da Doorbell Companion.",
+        "data_description": {
+          "camera_account_url": "Attiva Camera Account nell'app SwitchBot e copia l'URL dello stream che mostra (rtsp://…). Aggiunge una telecamera a risoluzione più alta, solo video e audio del campanello. Lascia vuoto per toglierla.",
+          "camera_account_password": "Lascia vuoto per mantenere la password salvata."
+        }
+      },
+      "camera_quality": {
+        "title": "Stream Camera Account",
+        "description": "Stream offerti dal monitor:\n{streams}\n\nScegli quello per la telecamera **Video HD**. L'interfono resta sulla telecamera principale.",
+        "data": {
+          "stream": "Stream"
+        }
       }
+    },
+    "error": {
+      "invalid_url": "Inserisci un indirizzo rtsp://.",
+      "invalid_auth": "Il monitor ha rifiutato nome utente o password di Camera Account.",
+      "cannot_connect": "Lo stream del monitor non ha risposto. Controlla che Camera Account sia attivo e che l'indirizzo sia giusto. Se il campanello dorme, apri la sua diretta e riprova.",
+      "unknown": "Errore imprevisto durante la verifica dello stream."
     }
   },
   "entity": {
@@ -133,6 +172,11 @@
     "button": {
       "ring_monitor": {
         "name": "Fai suonare il monitor"
+      }
+    },
+    "camera": {
+      "camera_hd": {
+        "name": "Video HD"
       }
     }
   },

@@ -11,6 +11,11 @@ CONF_REPEATER_MAC = "repeater_mac"
 CONF_TALK_VOLUME = "talk_volume"
 CONF_MONITOR_TIMEOUT = "monitor_timeout"
 CONF_AUTO_MONITOR = "auto_monitor"
+CONF_CAMERA_URL = "camera_account_url"
+CONF_CAMERA_USERNAME = "camera_account_username"
+CONF_CAMERA_PASSWORD = "camera_account_password"
+CONF_CAMERA_INFO = "camera_account_info"
+CONF_CAMERA_STREAMS = "camera_account_streams"
 
 DEFAULT_TALK_VOLUME = 5
 DEFAULT_MONITOR_TIMEOUT = 120

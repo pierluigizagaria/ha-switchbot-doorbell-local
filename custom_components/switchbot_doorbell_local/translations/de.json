@@ -51,6 +51,22 @@
       "auth": {
         "title": "Mit SwitchBot anmelden",
         "description": "Schließe die Anmeldung im SwitchBot-Fenster ab."
+      },
+      "camera_account": {
+        "title": "Camera Account (optional)",
+        "description": "Die Integration liefert bereits eine Kamera über die Verbindung als Zweitmonitor (640×360, mit Gegensprechen). Wenn du **Camera Account** in der SwitchBot-App aktivierst, stellt der Monitor die Türklingel auch per RTSP bereit, eventuell in höherer Auflösung. Kopiere die angezeigte Stream-URL mit Benutzername und Passwort. Leer lassen zum Überspringen; du kannst sie später in den Optionen hinzufügen.",
+        "data": {
+          "camera_account_url": "Stream-URL des Camera Account (optional)",
+          "camera_account_username": "Camera-Account-Benutzername",
+          "camera_account_password": "Camera-Account-Passwort"
+        }
+      },
+      "camera_quality": {
+        "title": "Camera-Account-Stream",
+        "description": "Vom Monitor angebotene Streams:\n{streams}\n\nWähle den für die Kamera **HD-Video**. Gegensprechen bleibt auf der Hauptkamera.",
+        "data": {
+          "stream": "Stream"
+        }
       }
     },
     "error": {
@@ -62,7 +78,10 @@
       "cannot_connect": "Der Monitor hat die Verbindung als Zweitmonitor nicht angenommen",
       "unknown": "Unerwarteter Fehler",
       "invalid_auth": "Die Anmeldung bei SwitchBot ist fehlgeschlagen. Prüfe deine Zugangsdaten und versuche es erneut.",
-      "no_monitor_ip": "Der Monitor hat keine gültige IP-Adresse gemeldet. Starte die Einrichtung erneut und gib die IP-Adresse des Monitors ein."
+      "no_monitor_ip": "Der Monitor hat keine gültige IP-Adresse gemeldet. Starte die Einrichtung erneut und gib die IP-Adresse des Monitors ein.",
+      "camera_unreachable": "Der Stream des Monitors hat nicht geantwortet. Prüfe, ob Camera Account aktiv und die Adresse richtig ist. Wenn die Türklingel schläft, öffne ihr Livebild und versuche es erneut.",
+      "camera_invalid_auth": "Der Monitor hat Benutzername oder Passwort des Camera Account abgelehnt.",
+      "camera_invalid_url": "Gib eine rtsp://-Adresse ein."
     },
     "abort": {
       "already_configured": "Dieser Monitor ist bereits eingerichtet",
@@ -83,10 +102,30 @@
         "data": {
           "talk_volume": "Sprechlautstärke an der Türklingel (1-10)",
           "auto_monitor": "Türklingel beim Öffnen des Livebilds aufwecken",
-          "monitor_timeout": "Zeitlimit für das Livebild"
+          "monitor_timeout": "Zeitlimit für das Livebild",
+          "camera_account_url": "Stream-URL des Camera Account (optional)",
+          "camera_account_username": "Camera-Account-Benutzername",
+          "camera_account_password": "Camera-Account-Passwort"
         },
-        "description": "Das Öffnen eines WebRTC-Livebilds kann die Türklingel aufwecken. Deaktiviere das automatische Aufwecken bei ständig geöffneten Dashboards. Anrufe in Doorbell Companion kannst du weiterhin annehmen."
+        "description": "Das Öffnen eines WebRTC-Livebilds kann die Türklingel aufwecken. Deaktiviere das automatische Aufwecken bei ständig geöffneten Dashboards. Anrufe in Doorbell Companion kannst du weiterhin annehmen.",
+        "data_description": {
+          "camera_account_url": "Aktiviere Camera Account in der SwitchBot-App und kopiere die angezeigte Stream-URL (rtsp://…). Fügt eine Kamera mit höherer Auflösung hinzu, nur Video und Türklingel-Audio. Leer lassen, um sie zu entfernen.",
+          "camera_account_password": "Leer lassen, um das gespeicherte Passwort zu behalten."
+        }
+      },
+      "camera_quality": {
+        "title": "Camera-Account-Stream",
+        "description": "Vom Monitor angebotene Streams:\n{streams}\n\nWähle den für die Kamera **HD-Video**. Gegensprechen bleibt auf der Hauptkamera.",
+        "data": {
+          "stream": "Stream"
+        }
       }
+    },
+    "error": {
+      "invalid_url": "Gib eine rtsp://-Adresse ein.",
+      "invalid_auth": "Der Monitor hat Benutzername oder Passwort des Camera Account abgelehnt.",
+      "cannot_connect": "Der Stream des Monitors hat nicht geantwortet. Prüfe, ob Camera Account aktiv und die Adresse richtig ist. Wenn die Türklingel schläft, öffne ihr Livebild und versuche es erneut.",
+      "unknown": "Unerwarteter Fehler bei der Prüfung des Streams."
     }
   },
   "entity": {
@@ -133,6 +172,11 @@
     "button": {
       "ring_monitor": {
         "name": "Monitor klingeln lassen"
+      }
+    },
+    "camera": {
+      "camera_hd": {
+        "name": "HD-Video"
       }
     }
   },

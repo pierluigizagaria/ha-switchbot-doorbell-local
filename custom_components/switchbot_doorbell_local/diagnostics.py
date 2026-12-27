@@ -9,9 +9,17 @@ from homeassistant.components.diagnostics import async_redact_data
 from homeassistant.core import HomeAssistant
 
 from . import DoorbellConfigEntry
-from .const import CONF_ENCRYPTION_KEY, CONF_KEY_ID
+from .const import (
+    CONF_CAMERA_INFO,
+    CONF_CAMERA_STREAMS,
+    CONF_CAMERA_PASSWORD,
+    CONF_CAMERA_URL,
+    CONF_CAMERA_USERNAME,
+    CONF_ENCRYPTION_KEY,
+    CONF_KEY_ID,
+)
 
-TO_REDACT = {CONF_ENCRYPTION_KEY, CONF_KEY_ID}
+TO_REDACT = {CONF_ENCRYPTION_KEY, CONF_KEY_ID, CONF_CAMERA_URL, CONF_CAMERA_USERNAME, CONF_CAMERA_PASSWORD}
 
 
 async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: DoorbellConfigEntry) -> dict[str, Any]:
@@ -20,7 +28,12 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: Doorbel
     client = bridge.client
     return {
         "entry": async_redact_data(dict(entry.data), TO_REDACT),
-        "options": dict(entry.options),
+        "options": async_redact_data(dict(entry.options), TO_REDACT),
+        "camera_account": {
+            "configured": hub.camera_account is not None,
+            "stream": entry.options.get(CONF_CAMERA_INFO),
+            "streams_found": entry.options.get(CONF_CAMERA_STREAMS),
+        },
         "state": asdict(hub.state),
         "secondary_id": f"0x{hub.bridge.client.id:04x}",
         "rtsp_clients": len(hub.bridge.rtsp.sessions),
