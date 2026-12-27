@@ -208,6 +208,10 @@ Good to know:
   the doorbell wakes, and never changes resolution during a view (phones'
   decoders don't survive that). Only if the 2K stream doesn't come within
   12 seconds does that view get the 640×360 video instead.
+- When someone rings, the integration starts reading the 2K stream straight
+  away, for up to 45 seconds, so a call answered from Doorbell Companion opens
+  in 2K at once. The doorbell is already awake for the ring; the cost is the
+  2K encoding during that time, even if nobody answers.
 - Only one person can talk at a time, whichever camera they use.
 - Its still image is the main camera's, so a dashboard thumbnail doesn't keep
   waking the doorbell. Opening the HD camera wakes it by itself and waits a few

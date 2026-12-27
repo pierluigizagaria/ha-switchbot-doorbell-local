@@ -241,3 +241,25 @@ def test_lost_packet_makes_the_hd_path_wait_for_a_keyframe(monkeypatch):
     assert hub.rtsp_hd.push_video.call_count == 1
     hub._hd_frame(annexb(SPS, PPS, IDR), 66_000)
     assert hub.rtsp_hd.push_video.call_count == 2
+
+
+def test_a_ring_prepares_the_hd_stream_and_an_answer_gets_it_at_once(monkeypatch):
+    hub, clock = make_bridge(monkeypatch)
+    viewers = SimpleNamespace(n=0)
+    monkeypatch.setattr(type(hub.rtsp_hd), "viewers", property(lambda self: viewers.n))
+    hub.rtsp_hd.sessions = set()
+    hub._hd_puller = Mock(running=False)
+    later = []
+    loop = SimpleNamespace(call_later=lambda delay, fn: later.append((delay, fn)) or Mock())
+    monkeypatch.setattr(bridge.asyncio, "get_running_loop", lambda: loop)
+    hub._ring()
+    hub._hd_puller.start.assert_called_once()
+    assert later and later[0][0] == bridge.HD_RING_PREP
+    hub._hd_puller.running = True
+    hub._hd_frame(annexb(SPS, PPS, IDR), 0)  # 2K arrives before anyone answers
+    assert hub.hd_live
+    viewers.n = 1
+    hub.rtsp_hd.sessions = {object()}
+    hub._hd_viewers(True)  # the answer: no reset, frames keep flowing
+    hub._hd_frame(annexb(P), 33_000)
+    assert hub.hd_live and hub.rtsp_hd.push_video.call_count == 2

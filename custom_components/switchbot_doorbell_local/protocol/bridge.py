@@ -40,6 +40,7 @@ NO_VIDEO_WARNING = 10.0  # seconds after a view request with no video from the m
 HD_GONE = 3.0  # an HD gap this long: wait for the next HD keyframe before sending more
 HD_WAIT = 12.0  # no HD keyframe this long after a player came: serve SD to it instead
 HD_LINGER = 10.0  # keep reading the HD stream this long after its last player left
+HD_RING_PREP = 45.0  # on a ring, read the HD stream this long so an answer opens in 2K
 
 
 class DoorbellBridge:
@@ -169,6 +170,8 @@ class DoorbellBridge:
         if active:
             if self._hd_mode == "sd" or not self._hd_puller.running:
                 self._reset_hd_path()
+            elif self._hd_mode == "wait":
+                self._hd_since = time.monotonic()  # the SD fallback counts from the player
             self._hd_puller.start()
         else:
             self._hd_stop = asyncio.get_running_loop().call_later(HD_LINGER, self._stop_hd_puller)
@@ -286,8 +289,25 @@ class DoorbellBridge:
             self._on_state(state)
 
     def _ring(self) -> None:
+        self._prepare_hd()
         if self._on_ring:
             self._on_ring()
+
+    def _prepare_hd(self) -> None:
+        """Someone rang: the doorbell is awake, so get the 2K stream flowing now.
+
+        A call answered within HD_RING_PREP then starts in 2K at once instead of
+        waiting for the monitor's RTSP and the doorbell's 2K encoder.
+        """
+        if self._hd_puller is None or self.rtsp_hd.viewers:
+            return
+        if not self._hd_puller.running:
+            _LOGGER.debug("Ring: preparing the HD stream")
+            self._reset_hd_path()
+            self._hd_puller.start()
+        if self._hd_stop is not None:
+            self._hd_stop.cancel()
+        self._hd_stop = asyncio.get_running_loop().call_later(HD_RING_PREP, self._stop_hd_puller)
 
     def _video(self, msg: AppMessage) -> None:
         self.video_frames += 1
