@@ -97,7 +97,7 @@
       },
       "hd_stream": {
         "title": "Emisión HD (Camera Account)",
-        "description": "Activa **Camera Account** en la app de SwitchBot y luego introduce aquí su usuario y contraseña. Al enviar, la integración despierta el timbre por sí sola, encuentra la emisión y muestra las calidades disponibles: tarda hasta un minuto aproximadamente. Vacía ambos campos para quitar la cámara HD.",
+        "description": "Activa **Camera Account** en la app de SwitchBot y luego introduce aquí su usuario y contraseña. Al enviar, la integración despierta el timbre por sí sola, encuentra la emisión y comprueba su resolución: tarda hasta un minuto aproximadamente. Vacía ambos campos para quitar la cámara HD.\n\n**El 2K requiere el [mod de la microSD](https://github.com/pierluigizagaria/ha-switchbot-doorbell-local#2k-hd-stream-microsd-mod).** Sin él, el monitor solo ofrece 640×360, igual que la cámara principal, y no se añade ninguna cámara HD.",
         "data": {
           "camera_account_username": "Usuario de Camera Account",
           "camera_account_password": "Contraseña de Camera Account"

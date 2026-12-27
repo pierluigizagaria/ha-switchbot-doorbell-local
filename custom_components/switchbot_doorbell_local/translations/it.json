@@ -97,7 +97,7 @@
       },
       "hd_stream": {
         "title": "Stream HD (Camera Account)",
-        "description": "Attiva **Camera Account** nell'app SwitchBot, poi inserisci qui nome utente e password. All'invio l'integrazione sveglia da sola il campanello, trova lo stream e mostra le qualità disponibili: serve fino a circa un minuto. Svuota entrambi i campi per togliere la telecamera HD.",
+        "description": "Attiva **Camera Account** nell'app SwitchBot, poi inserisci qui nome utente e password. All'invio l'integrazione sveglia da sola il campanello, trova lo stream e ne verifica la risoluzione: serve fino a circa un minuto. Svuota entrambi i campi per togliere la telecamera HD.\n\n**Il 2K richiede la [mod della microSD](https://github.com/pierluigizagaria/ha-switchbot-doorbell-local#2k-hd-stream-microsd-mod).** Senza, il monitor offre solo 640×360, come la telecamera principale, e la telecamera HD non viene aggiunta.",
         "data": {
           "camera_account_username": "Nome utente Camera Account",
           "camera_account_password": "Password Camera Account"

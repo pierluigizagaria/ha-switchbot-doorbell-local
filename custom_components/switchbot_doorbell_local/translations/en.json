@@ -97,7 +97,7 @@
       },
       "hd_stream": {
         "title": "HD stream (Camera Account)",
-        "description": "Turn on **Camera Account** in the SwitchBot app, then enter its username and password here. On submit the integration wakes the doorbell by itself, finds the stream and lists the available qualities: it takes up to about a minute. Clear both fields to remove the HD camera.",
+        "description": "Turn on **Camera Account** in the SwitchBot app, then enter its username and password here. On submit the integration wakes the doorbell by itself, finds the stream and checks its resolution: it takes up to about a minute. Clear both fields to remove the HD camera.\n\n**2K needs the [microSD mod](https://github.com/pierluigizagaria/ha-switchbot-doorbell-local#2k-hd-stream-microsd-mod).** Without it the monitor only serves 640×360, the same as the main camera, and no HD camera is added.",
         "data": {
           "camera_account_username": "Camera Account username",
           "camera_account_password": "Camera Account password"

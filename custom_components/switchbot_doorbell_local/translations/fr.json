@@ -97,7 +97,7 @@
       },
       "hd_stream": {
         "title": "Flux HD (Camera Account)",
-        "description": "Activez **Camera Account** dans l'app SwitchBot, puis saisissez ici son nom d'utilisateur et son mot de passe. À l'envoi, l'intégration réveille elle-même la sonnette, trouve le flux et affiche les qualités disponibles : cela prend jusqu'à environ une minute. Videz les deux champs pour retirer la caméra HD.",
+        "description": "Activez **Camera Account** dans l'app SwitchBot, puis saisissez ici son nom d'utilisateur et son mot de passe. À l'envoi, l'intégration réveille elle-même la sonnette, trouve le flux et vérifie sa résolution : cela prend jusqu'à environ une minute. Videz les deux champs pour retirer la caméra HD.\n\n**La 2K nécessite le [mod microSD](https://github.com/pierluigizagaria/ha-switchbot-doorbell-local#2k-hd-stream-microsd-mod).** Sans lui, le moniteur ne fournit que 640×360, comme la caméra principale, et aucune caméra HD n'est ajoutée.",
         "data": {
           "camera_account_username": "Nom d'utilisateur Camera Account",
           "camera_account_password": "Mot de passe Camera Account"

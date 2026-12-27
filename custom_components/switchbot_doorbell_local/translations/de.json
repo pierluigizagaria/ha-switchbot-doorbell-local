@@ -97,7 +97,7 @@
       },
       "hd_stream": {
         "title": "HD-Stream (Camera Account)",
-        "description": "Aktiviere **Camera Account** in der SwitchBot-App und gib hier Benutzername und Passwort ein. Beim Absenden weckt die Integration die Türklingel selbst, findet den Stream und zeigt die verfügbaren Qualitäten: das dauert bis zu etwa einer Minute. Leere beide Felder, um die HD-Kamera zu entfernen.",
+        "description": "Aktiviere **Camera Account** in der SwitchBot-App und gib hier Benutzername und Passwort ein. Beim Absenden weckt die Integration die Türklingel selbst, findet den Stream und prüft seine Auflösung: das dauert bis zu etwa einer Minute. Leere beide Felder, um die HD-Kamera zu entfernen.\n\n**2K erfordert die [microSD-Mod](https://github.com/pierluigizagaria/ha-switchbot-doorbell-local#2k-hd-stream-microsd-mod).** Ohne sie liefert der Monitor nur 640×360, wie die Hauptkamera, und es wird keine HD-Kamera hinzugefügt.",
         "data": {
           "camera_account_username": "Camera-Account-Benutzername",
           "camera_account_password": "Camera-Account-Passwort"
