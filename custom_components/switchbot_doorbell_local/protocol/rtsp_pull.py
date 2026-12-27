@@ -40,7 +40,10 @@ class H264Depacketizer:
         self.on_frame = on_frame
         self.on_gap = on_gap
         self._seq: int | None = None
-        self._damaged = False  # the current access unit lost a packet: drop it
+        self._damaged = False  # the current access unit is incomplete: drop it
+        self.packets = 0
+        self.seq_gaps = 0  # diagnostics only: the monitor's numbering may skip
+        self.damaged_units = 0
         self._nals: list[bytes] = []
         self._ts: int | None = None
         self._fu: bytearray | None = None
@@ -55,7 +58,17 @@ class H264Depacketizer:
         self._last_ts = ts
         return self._unwrapped * 1_000_000 // 90_000
 
+    def _damage(self) -> None:
+        if not self._damaged:
+            self._damaged = True
+            self.damaged_units += 1
+            if self.on_gap:
+                self.on_gap()
+
     def _flush(self) -> None:
+        if self._fu is not None:  # a fragmented NAL never got its end
+            self._damage()
+            self._fu = None
         if self._nals and self._ts is not None and not self._damaged:
             self.on_frame(b"".join(START + n for n in self._nals), self._time_us(self._ts))
         self._nals = []
@@ -78,17 +91,14 @@ class H264Depacketizer:
         marker = bool(rtp[1] & 0x80)
         seq = struct.unpack_from("!H", rtp, 2)[0]
         ts = struct.unpack_from("!I", rtp, 4)[0]
+        self.packets += 1
         if self._ts is not None and ts != self._ts:
             self._flush()
-            self._fu = None
         self._ts = ts
         if self._seq is not None and seq != (self._seq + 1) & 0xFFFF:
-            # A missing packet leaves a NAL truncated or two NALs glued together
-            # (a corrupt SPS can crash a phone's decoder): drop this access unit.
-            self._damaged = True
-            self._fu = None
-            if self.on_gap:
-                self.on_gap()
+            # Counted only: the monitor's sequence numbers are not reliably
+            # consecutive. Damage is judged from the fragments themselves.
+            self.seq_gaps += 1
         self._seq = seq
         kind = payload[0] & 0x1F
         if 1 <= kind <= 23:
@@ -104,9 +114,13 @@ class H264Depacketizer:
         elif kind == 28 and len(payload) >= 2:  # FU-A
             fu = payload[1]
             if fu & 0x80:
+                if self._fu is not None:  # the previous fragmented NAL never ended
+                    self._damage()
                 self._fu = bytearray([(payload[0] & 0xE0) | (fu & 0x1F)]) + payload[2:]
             elif self._fu is not None:
                 self._fu += payload[2:]
+            else:  # a middle or end fragment without its start
+                self._damage()
             if fu & 0x40 and self._fu is not None:
                 self._nals.append(bytes(self._fu))
                 self._fu = None
@@ -186,7 +200,15 @@ class RtspPuller:
             depacketizer = H264Depacketizer(self._frame, self.on_gap)
             loop = asyncio.get_running_loop()
             next_keepalive = loop.time() + KEEPALIVE
+            next_report = loop.time() + 5
             while True:
+                if loop.time() >= next_report:
+                    next_report = loop.time() + 30
+                    _LOGGER.debug(
+                        "HD stream: %d packets, %d frames, %d sequence gaps, %d damaged frames",
+                        depacketizer.packets, self.frames, depacketizer.seq_gaps,
+                        depacketizer.damaged_units,
+                    )
                 first = await asyncio.wait_for(reader.readexactly(1), READ_TIMEOUT)
                 if first == b"$":
                     ch, length = struct.unpack("!BH", await reader.readexactly(3))

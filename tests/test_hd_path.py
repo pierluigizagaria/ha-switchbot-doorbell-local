@@ -203,17 +203,21 @@ def rtp_seq(seq, ts, payload, marker=True):
     return struct.pack("!BBHII", 0x80, 0x80 if marker else 0, seq, ts, 1) + payload
 
 
-def test_depacketizer_drops_an_access_unit_with_a_lost_packet():
+def test_depacketizer_drops_incomplete_fragmented_nals():
     frames, gaps = [], []
     d = H264Depacketizer(lambda au, t: frames.append(au), lambda: gaps.append(1))
     d.packet(rtp_seq(1, 0, SPS, marker=False))
     d.packet(rtp_seq(2, 0, IDR[:100]))
-    # FU-A start at seq 3, its end at seq 5: seq 4 lost
-    d.packet(rtp_seq(3, 3000, bytes([0x7C, 0x85]) + IDR[1:50], marker=False))
-    d.packet(rtp_seq(5, 3000, bytes([0x7C, 0x45]) + IDR[50:90]))
-    d.packet(rtp_seq(6, 6000, P))
-    assert len(frames) == 2 and gaps == [1]
-    assert frames[1] == b"\x00\x00\x00\x01" + P
+    # an FU-A end without its start
+    d.packet(rtp_seq(4, 3000, bytes([0x7C, 0x45]) + IDR[50:90]))
+    # an FU-A start that never ends before the next timestamp
+    d.packet(rtp_seq(5, 6000, bytes([0x7C, 0x85]) + IDR[1:50], marker=False))
+    d.packet(rtp_seq(6, 9000, P))
+    # a plain sequence gap with complete NALs is only counted
+    d.packet(rtp_seq(9, 12000, P))
+    assert gaps == [1, 1]
+    assert frames[1:] == [b"\x00\x00\x00\x01" + P] * 2
+    assert d.seq_gaps == 2 and d.damaged_units == 2
 
 
 def test_hd_path_never_forwards_a_corrupt_or_resized_sps(monkeypatch):
