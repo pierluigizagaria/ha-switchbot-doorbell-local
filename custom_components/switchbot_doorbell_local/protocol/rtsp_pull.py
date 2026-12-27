@@ -22,7 +22,7 @@ _LOGGER = logging.getLogger(__name__)
 
 START = b"\x00\x00\x00\x01"
 KEEPALIVE = 20.0
-RETRY = 2.0
+RETRY = 0.5  # the monitor answers 404 until the doorbell streams: look often
 READ_TIMEOUT = 10.0
 _MAX_HEADER = 16 * 1024
 

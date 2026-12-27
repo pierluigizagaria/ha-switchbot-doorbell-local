@@ -4,8 +4,10 @@ doorbell -> master -> (KCP, SD channel) -> RtspServer -> go2rtc -> WebRTC
 phone mic -> go2rtc backchannel -> RtspServer -> talk audio (KCP) -> doorbell
 
 The HD path serves the same audio and backchannel, with the video read from the
-monitor's own RTSP stream (Camera Account) once it flows, and the SD video
-until then or whenever it stops.
+monitor's own RTSP stream (Camera Account). It starts on the first HD keyframe
+and never changes resolution mid-stream: players (Android's decoder above all)
+do not survive an SPS change inside one track. Only if no HD keyframe arrives
+within HD_WAIT does that session get the SD video instead, for its whole life.
 """
 
 from __future__ import annotations
@@ -19,7 +21,7 @@ import time
 from . import g711
 from .appmsg import AppMessage
 from .client import DoorbellState, KeyProvider, RepeaterClient
-from .camera_account import StreamUrl
+from .camera_account import StreamUrl, h264_sps_size
 from .rtsp import RtspServer, split_annexb
 from .rtsp_pull import RtspPuller
 from .views import ViewRequests
@@ -35,7 +37,8 @@ MONITOR_REFRESH = 4.0  # renew before the monitor's five-second countdown expire
 MONITOR_RETRY_DELAY = 15.0  # a reconnecting background client must not reset the battery limit
 MONITOR_WARNING = 15.0
 NO_VIDEO_WARNING = 10.0  # seconds after a view request with no video from the monitor
-HD_GONE = 3.0  # seconds without HD frames before the HD path shows SD again
+HD_GONE = 3.0  # an HD gap this long: wait for the next HD keyframe before sending more
+HD_WAIT = 12.0  # no HD keyframe this long after a player came: serve SD to it instead
 HD_LINGER = 10.0  # keep reading the HD stream this long after its last player left
 
 
@@ -109,9 +112,11 @@ class DoorbellBridge:
         )
         self._hd_puller: RtspPuller | None = None
         self._hd_stop: asyncio.TimerHandle | None = None
-        self._hd_live = False  # the HD path is showing HD frames
+        self._hd_mode = "wait"  # wait (nothing sent), hd, or sd (HD never came)
+        self._hd_since = 0.0  # when the HD path got its players
         self._hd_last = 0.0
-        self._sd_resume = True  # the HD path may show SD frames (from a keyframe)
+        self._hd_gap = False  # after an HD gap, resume only from a keyframe
+        self._hd_sps: bytes | None = None
         self._talk_buf = b""
         self._talk_last_sample = 0
         self._last_backchannel = 0.0
@@ -135,16 +140,23 @@ class DoorbellBridge:
 
     @property
     def hd_live(self) -> bool:
-        return self._hd_live
+        return self._hd_mode == "hd"
 
     def set_hd_source(self, stream: StreamUrl | None) -> None:
         """The monitor's HD stream, or None to serve SD video on the HD path too."""
         if self._hd_puller is not None:
             asyncio.get_running_loop().create_task(self._hd_puller.stop())
         self._hd_puller = RtspPuller(stream, self._hd_frame) if stream else None
-        self._hd_live = False
+        self._reset_hd_path()
         if self._hd_puller and self.rtsp_hd.viewers:
             self._hd_puller.start()
+
+    def _reset_hd_path(self) -> None:
+        self._hd_mode = "wait" if self._hd_puller is not None else "sd"
+        self._hd_since = time.monotonic()
+        self._hd_gap = False
+        # The next DESCRIBE must not advertise parameter sets of another resolution.
+        self.rtsp_hd.sps = self.rtsp_hd.pps = None
 
     def _hd_viewers(self, active: bool) -> None:
         if self._hd_stop is not None:
@@ -153,6 +165,8 @@ class DoorbellBridge:
         if self._hd_puller is None:
             return
         if active:
+            if self._hd_mode == "sd" or not self._hd_puller.running:
+                self._reset_hd_path()
             self._hd_puller.start()
         else:
             self._hd_stop = asyncio.get_running_loop().call_later(HD_LINGER, self._stop_hd_puller)
@@ -161,18 +175,36 @@ class DoorbellBridge:
         self._hd_stop = None
         if self._hd_puller is not None and not self.rtsp_hd.viewers:
             asyncio.get_running_loop().create_task(self._hd_puller.stop())
-            self._hd_live = False
+            self._reset_hd_path()
 
     def _hd_frame(self, annexb: bytes, time_us: int) -> None:
-        if not self._hd_live:
-            # Switch only on a keyframe that carries its parameter sets.
-            kinds = {nal[0] & 0x1F for nal in split_annexb(annexb)}
-            if 5 not in kinds or 7 not in kinds:
+        now = time.monotonic()
+        nals = split_annexb(annexb)
+        kinds = [nal[0] & 0x1F for nal in nals]
+        for nal in nals:
+            if nal[0] & 0x1F == 7 and nal != self._hd_sps:
+                self._hd_sps = nal
+                try:
+                    size = "%dx%d" % h264_sps_size(nal)
+                except (IndexError, ValueError):
+                    size = "unreadable"
+                _LOGGER.debug("HD stream SPS: %s (%d bytes)", size, len(nal))
+        if any(k == 0 or k > 23 for k in kinds):
+            _LOGGER.debug("HD stream: unexpected NAL types %s", kinds)
+        keyframe = 5 in kinds and 7 in kinds
+        if self._hd_mode == "sd":
+            return
+        if self._hd_mode == "wait":
+            if not keyframe:
                 return
-            _LOGGER.debug("HD path: showing the HD stream")
-            self._hd_live = True
-            self._sd_resume = False
-        self._hd_last = time.monotonic()
+            _LOGGER.debug("HD path: first HD keyframe %.1f s after the player came", now - self._hd_since)
+            self._hd_mode = "hd"
+        elif self._hd_gap or now - self._hd_last > HD_GONE:
+            if not keyframe:
+                self._hd_gap = True
+                return
+            self._hd_gap = False
+        self._hd_last = now
         self.rtsp_hd.push_video(annexb, time_us)
 
     async def start(self, initial_session: tuple[str, bytes] | None = None) -> None:
@@ -244,18 +276,17 @@ class DoorbellBridge:
         self._video_deadline = now + STREAM_GONE
         source_us = getattr(msg, "timestamp_us", None)
         self.rtsp.push_video(msg.body, source_us)
-        if not self.rtsp_hd.sessions:
+        if not self.rtsp_hd.sessions or self._hd_mode == "hd":
             return
-        if self._hd_live and now - self._hd_last > HD_GONE:
-            _LOGGER.debug("HD path: HD stream stopped, showing SD")
-            self._hd_live = False
-        if not self._hd_live:
-            if not self._sd_resume:
-                kinds = {nal[0] & 0x1F for nal in split_annexb(msg.body)}
-                if 5 not in kinds or 7 not in kinds:
-                    return
-                self._sd_resume = True
-            self.rtsp_hd.push_video(msg.body, source_us)
+        if self._hd_mode == "wait":
+            if now - self._hd_since < HD_WAIT:
+                return
+            kinds = {nal[0] & 0x1F for nal in split_annexb(msg.body)}
+            if 5 not in kinds or 7 not in kinds:
+                return
+            _LOGGER.debug("HD path: no HD stream after %.0f s, serving SD to this player", now - self._hd_since)
+            self._hd_mode = "sd"
+        self.rtsp_hd.push_video(msg.body, source_us)
 
     def _audio(self, pcm16k: bytes) -> None:
         self.audio_packets += 1

@@ -204,8 +204,10 @@ Good to know:
 
 - Both cameras have the doorbell's audio and talk-back: the integration serves the
   HD camera itself, with the monitor's 2K video and the sound of the
-  secondary-monitor link. Until the 2K stream flows (a few seconds after the
-  doorbell wakes), or whenever it stops, the HD camera shows the 640×360 video.
+  secondary-monitor link. Its video starts directly in 2K, a few seconds after
+  the doorbell wakes, and never changes resolution during a view (phones'
+  decoders don't survive that). Only if the 2K stream doesn't come within
+  12 seconds does that view get the 640×360 video instead.
 - Only one person can talk at a time, whichever camera they use.
 - Its still image is the main camera's, so a dashboard thumbnail doesn't keep
   waking the doorbell. Opening the HD camera wakes it by itself and waits a few

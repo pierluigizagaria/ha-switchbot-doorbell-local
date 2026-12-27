@@ -59,13 +59,16 @@ def test_video_control_reads_the_video_section():
     assert video_control(sdp) == "trackID=0"
 
 
-def make_bridge(monkeypatch):
+def make_bridge(monkeypatch, with_hd=True):
     clock = SimpleNamespace(now=100.0)
     monkeypatch.setattr(bridge, "time", SimpleNamespace(monotonic=lambda: clock.now))
     hub = bridge.DoorbellBridge("127.0.0.1", bytes.fromhex("020000000001"), None)
     hub.rtsp.push_video = Mock()
     hub.rtsp_hd.push_video = Mock()
     hub.rtsp_hd.sessions = {object()}
+    if with_hd:
+        hub._hd_puller = Mock(running=True)
+    hub._reset_hd_path()
     return hub, clock
 
 
@@ -73,29 +76,44 @@ def sd(*nals):
     return SimpleNamespace(body=annexb(*nals), timestamp_us=1)
 
 
-def test_hd_path_shows_sd_until_an_hd_keyframe_then_only_hd(monkeypatch):
+def test_hd_path_sends_nothing_until_the_first_hd_keyframe(monkeypatch):
     hub, clock = make_bridge(monkeypatch)
-    hub._video(sd(P))
-    assert hub.rtsp_hd.push_video.call_count == 1  # SD until HD flows
-    hub._hd_frame(annexb(P), 0)  # HD starts mid-GOP: wait for its keyframe
-    assert not hub.hd_live and hub.rtsp_hd.push_video.call_count == 1
+    hub._video(sd(SPS, PPS, IDR))  # SD never starts the HD path
+    hub._hd_frame(annexb(P), 0)  # HD joined mid-GOP
+    assert hub.rtsp_hd.push_video.call_count == 0
     hub._hd_frame(annexb(SPS, PPS, IDR), 0)
+    hub._hd_frame(annexb(P), 33_000)
     assert hub.hd_live and hub.rtsp_hd.push_video.call_count == 2
-    hub._video(sd(P))  # SD no longer reaches the HD path
+    hub._video(sd(SPS, PPS, IDR))  # still no SD on the HD path
     assert hub.rtsp_hd.push_video.call_count == 2
     assert hub.rtsp.push_video.call_count == 2  # the main path always gets SD
 
 
-def test_hd_path_falls_back_to_sd_from_a_keyframe(monkeypatch):
+def test_hd_gap_resumes_only_from_a_keyframe_and_never_falls_back_to_sd(monkeypatch):
     hub, clock = make_bridge(monkeypatch)
     hub._hd_frame(annexb(SPS, PPS, IDR), 0)
     clock.now += bridge.HD_GONE + 0.5
-    hub._video(sd(P))
-    assert not hub.hd_live and hub.rtsp_hd.push_video.call_count == 1
     hub._video(sd(SPS, PPS, IDR))
+    hub._hd_frame(annexb(P), 0)
+    assert hub.rtsp_hd.push_video.call_count == 1
+    hub._hd_frame(annexb(SPS, PPS, IDR), 0)
     assert hub.rtsp_hd.push_video.call_count == 2
+
+
+def test_hd_path_serves_sd_for_the_whole_session_if_hd_never_comes(monkeypatch):
+    hub, clock = make_bridge(monkeypatch)
+    clock.now += bridge.HD_WAIT + 1
+    hub._video(sd(P))  # waits for an SD keyframe
+    hub._video(sd(SPS, PPS, IDR))
+    hub._hd_frame(annexb(SPS, PPS, IDR), 0)  # HD arriving late does not switch
     hub._video(sd(P))
-    assert hub.rtsp_hd.push_video.call_count == 3
+    assert not hub.hd_live and hub.rtsp_hd.push_video.call_count == 2
+
+
+def test_without_an_hd_source_the_hd_path_serves_sd(monkeypatch):
+    hub, _ = make_bridge(monkeypatch, with_hd=False)
+    hub._video(sd(SPS, PPS, IDR))
+    assert hub.rtsp_hd.push_video.call_count == 1
 
 
 def test_audio_reaches_both_paths(monkeypatch):
