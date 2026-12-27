@@ -34,8 +34,13 @@ class PullError(Exception):
 class H264Depacketizer:
     """RTP payloads in, Annex-B access units out (one per RTP timestamp)."""
 
-    def __init__(self, on_frame: Callable[[bytes, int], None]) -> None:
+    def __init__(
+        self, on_frame: Callable[[bytes, int], None], on_gap: Callable[[], None] | None = None
+    ) -> None:
         self.on_frame = on_frame
+        self.on_gap = on_gap
+        self._seq: int | None = None
+        self._damaged = False  # the current access unit lost a packet: drop it
         self._nals: list[bytes] = []
         self._ts: int | None = None
         self._fu: bytearray | None = None
@@ -51,9 +56,10 @@ class H264Depacketizer:
         return self._unwrapped * 1_000_000 // 90_000
 
     def _flush(self) -> None:
-        if self._nals and self._ts is not None:
+        if self._nals and self._ts is not None and not self._damaged:
             self.on_frame(b"".join(START + n for n in self._nals), self._time_us(self._ts))
         self._nals = []
+        self._damaged = False
 
     def packet(self, rtp: bytes) -> None:
         if len(rtp) < 12 or rtp[0] >> 6 != 2:
@@ -70,11 +76,20 @@ class H264Depacketizer:
         if not payload:
             return
         marker = bool(rtp[1] & 0x80)
+        seq = struct.unpack_from("!H", rtp, 2)[0]
         ts = struct.unpack_from("!I", rtp, 4)[0]
         if self._ts is not None and ts != self._ts:
             self._flush()
             self._fu = None
         self._ts = ts
+        if self._seq is not None and seq != (self._seq + 1) & 0xFFFF:
+            # A missing packet leaves a NAL truncated or two NALs glued together
+            # (a corrupt SPS can crash a phone's decoder): drop this access unit.
+            self._damaged = True
+            self._fu = None
+            if self.on_gap:
+                self.on_gap()
+        self._seq = seq
         kind = payload[0] & 0x1F
         if 1 <= kind <= 23:
             self._nals.append(payload)
@@ -102,9 +117,15 @@ class H264Depacketizer:
 class RtspPuller:
     """Keep one RTSP video connection open while running; reconnect on failure."""
 
-    def __init__(self, stream: StreamUrl, on_frame: Callable[[bytes, int], None]) -> None:
+    def __init__(
+        self,
+        stream: StreamUrl,
+        on_frame: Callable[[bytes, int], None],
+        on_gap: Callable[[], None] | None = None,
+    ) -> None:
         self.stream = stream
         self.on_frame = on_frame
+        self.on_gap = on_gap
         self._task: asyncio.Task | None = None
         self.connected = False
         self.frames = 0
@@ -162,7 +183,7 @@ class RtspPuller:
                 raise PullError(f"PLAY {status}")
             self.connected = True
             _LOGGER.debug("HD stream connected")
-            depacketizer = H264Depacketizer(self._frame)
+            depacketizer = H264Depacketizer(self._frame, self.on_gap)
             loop = asyncio.get_running_loop()
             next_keepalive = loop.time() + KEEPALIVE
             while True:

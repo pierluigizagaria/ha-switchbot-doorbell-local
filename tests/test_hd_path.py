@@ -16,7 +16,13 @@ IDR = bytes([0x65]) + bytes(range(200)) * 10
 P = bytes([0x41]) + b"\x01" * 50
 
 
-def rtp(payload: bytes, ts: int, marker: bool, seq: int = 1) -> bytes:
+_SEQ = [0]
+
+
+def rtp(payload: bytes, ts: int, marker: bool, seq: int | None = None) -> bytes:
+    if seq is None:
+        _SEQ[0] = (_SEQ[0] + 1) & 0xFFFF
+        seq = _SEQ[0]
     return struct.pack("!BBHII", 0x80, (0x80 if marker else 0) | 96, seq, ts, 1234) + payload
 
 
@@ -191,3 +197,43 @@ def test_puller_logs_in_and_reads_frames():
             assert frames == [annexb(SPS, PPS, IDR), annexb(P)]
             assert monitor.methods == ["DESCRIBE", "SETUP", "PLAY"]
     asyncio.run(run())
+
+
+def rtp_seq(seq, ts, payload, marker=True):
+    return struct.pack("!BBHII", 0x80, 0x80 if marker else 0, seq, ts, 1) + payload
+
+
+def test_depacketizer_drops_an_access_unit_with_a_lost_packet():
+    frames, gaps = [], []
+    d = H264Depacketizer(lambda au, t: frames.append(au), lambda: gaps.append(1))
+    d.packet(rtp_seq(1, 0, SPS, marker=False))
+    d.packet(rtp_seq(2, 0, IDR[:100]))
+    # FU-A start at seq 3, its end at seq 5: seq 4 lost
+    d.packet(rtp_seq(3, 3000, bytes([0x7C, 0x85]) + IDR[1:50], marker=False))
+    d.packet(rtp_seq(5, 3000, bytes([0x7C, 0x45]) + IDR[50:90]))
+    d.packet(rtp_seq(6, 6000, P))
+    assert len(frames) == 2 and gaps == [1]
+    assert frames[1] == b"\x00\x00\x00\x01" + P
+
+
+def test_hd_path_never_forwards_a_corrupt_or_resized_sps(monkeypatch):
+    hub, clock = make_bridge(monkeypatch)
+    hub._hd_frame(annexb(SPS, PPS, IDR), 0)
+    hub._hd_frame(annexb(P), 33_000)
+    bad = bytes.fromhex("67") + b"\xff" * 35  # unreadable / absurd size
+    hub._hd_frame(annexb(bad, PPS, IDR), 66_000)
+    hub._hd_frame(annexb(P), 99_000)  # waits for a good keyframe
+    assert hub.rtsp_hd.push_video.call_count == 2
+    hub._hd_frame(annexb(SPS, PPS, IDR), 132_000)
+    hub._hd_frame(annexb(P), 165_000)
+    assert hub.rtsp_hd.push_video.call_count == 4
+
+
+def test_lost_packet_makes_the_hd_path_wait_for_a_keyframe(monkeypatch):
+    hub, clock = make_bridge(monkeypatch)
+    hub._hd_frame(annexb(SPS, PPS, IDR), 0)
+    hub._hd_damaged()
+    hub._hd_frame(annexb(P), 33_000)
+    assert hub.rtsp_hd.push_video.call_count == 1
+    hub._hd_frame(annexb(SPS, PPS, IDR), 66_000)
+    assert hub.rtsp_hd.push_video.call_count == 2

@@ -117,6 +117,7 @@ class DoorbellBridge:
         self._hd_last = 0.0
         self._hd_gap = False  # after an HD gap, resume only from a keyframe
         self._hd_sps: bytes | None = None
+        self._hd_size: tuple[int, int] | None = None  # resolution of the HD path's first SPS
         self._talk_buf = b""
         self._talk_last_sample = 0
         self._last_backchannel = 0.0
@@ -146,7 +147,7 @@ class DoorbellBridge:
         """The monitor's HD stream, or None to serve SD video on the HD path too."""
         if self._hd_puller is not None:
             asyncio.get_running_loop().create_task(self._hd_puller.stop())
-        self._hd_puller = RtspPuller(stream, self._hd_frame) if stream else None
+        self._hd_puller = RtspPuller(stream, self._hd_frame, self._hd_damaged) if stream else None
         self._reset_hd_path()
         if self._hd_puller and self.rtsp_hd.viewers:
             self._hd_puller.start()
@@ -155,6 +156,7 @@ class DoorbellBridge:
         self._hd_mode = "wait" if self._hd_puller is not None else "sd"
         self._hd_since = time.monotonic()
         self._hd_gap = False
+        self._hd_size = None
         # The next DESCRIBE must not advertise parameter sets of another resolution.
         self.rtsp_hd.sps = self.rtsp_hd.pps = None
 
@@ -177,20 +179,42 @@ class DoorbellBridge:
             asyncio.get_running_loop().create_task(self._hd_puller.stop())
             self._reset_hd_path()
 
+    def _hd_damaged(self) -> None:
+        """A packet of the HD stream went missing: resume from the next keyframe."""
+        if self._hd_mode == "hd" and not self._hd_gap:
+            _LOGGER.debug("HD stream: lost packet, waiting for the next keyframe")
+        self._hd_gap = True
+
+    def _sps_ok(self, nal: bytes) -> bool:
+        try:
+            size = h264_sps_size(nal)
+        except (IndexError, ValueError):
+            size = None
+        if nal != self._hd_sps:
+            self._hd_sps = nal
+            _LOGGER.debug(
+                "HD stream SPS: %s (%d bytes)%s",
+                "%dx%d" % size if size else "unreadable", len(nal),
+                "" if size and 16 <= size[0] <= 4096 and 16 <= size[1] <= 4096
+                else " " + nal[:24].hex(),
+            )
+        if size is None or not (16 <= size[0] <= 4096 and 16 <= size[1] <= 4096):
+            return False
+        if self._hd_size is None:
+            self._hd_size = size
+        return size == self._hd_size
+
     def _hd_frame(self, annexb: bytes, time_us: int) -> None:
         now = time.monotonic()
         nals = split_annexb(annexb)
         kinds = [nal[0] & 0x1F for nal in nals]
-        for nal in nals:
-            if nal[0] & 0x1F == 7 and nal != self._hd_sps:
-                self._hd_sps = nal
-                try:
-                    size = "%dx%d" % h264_sps_size(nal)
-                except (IndexError, ValueError):
-                    size = "unreadable"
-                _LOGGER.debug("HD stream SPS: %s (%d bytes)", size, len(nal))
         if any(k == 0 or k > 23 for k in kinds):
             _LOGGER.debug("HD stream: unexpected NAL types %s", kinds)
+        if not all(self._sps_ok(nal) for nal in nals if nal[0] & 0x1F == 7):
+            # Never forward a corrupt or different-size SPS: phones' decoders
+            # crash on it. Resume from the next good keyframe.
+            self._hd_gap = True
+            return
         keyframe = 5 in kinds and 7 in kinds
         if self._hd_mode == "sd":
             return
@@ -199,6 +223,7 @@ class DoorbellBridge:
                 return
             _LOGGER.debug("HD path: first HD keyframe %.1f s after the player came", now - self._hd_since)
             self._hd_mode = "hd"
+            self._hd_gap = False
         elif self._hd_gap or now - self._hd_last > HD_GONE:
             if not keyframe:
                 self._hd_gap = True
