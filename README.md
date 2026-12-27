@@ -183,7 +183,8 @@ The secondary-monitor link carries the stream the doorbell sends the monitor's
 480×272 screen: 640×360. The monitor also has its own RTSP server, which
 SwitchBot switches on from the app as **Camera Account**. On its own it serves
 640×360 too; with the [microSD mod](#2k-hd-stream-microsd-mod) it serves the
-doorbell's 2304×1296 stream, and the integration adds a second camera, **HD video**.
+doorbell's 2304×1296 stream, and the integration adds a second camera, **HD video**,
+with the same audio and talk-back as the main one.
 
 1. In the SwitchBot app, open the doorbell's settings, turn on **Camera Account**
    and set a username and password.
@@ -201,8 +202,11 @@ To remove the HD camera, clear both fields.
 
 Good to know:
 
-- The HD camera has video and the doorbell's audio. Talk-back stays on the main
-  camera, and so do Doorbell Companion calls.
+- Both cameras have the doorbell's audio and talk-back: the integration serves the
+  HD camera itself, with the monitor's 2K video and the sound of the
+  secondary-monitor link. Until the 2K stream flows (a few seconds after the
+  doorbell wakes), or whenever it stops, the HD camera shows the 640×360 video.
+- Only one person can talk at a time, whichever camera they use.
 - Its still image is the main camera's, so a dashboard thumbnail doesn't keep
   waking the doorbell. Opening the HD camera wakes it by itself and waits a few
   seconds for the monitor's stream, like the app's live view:

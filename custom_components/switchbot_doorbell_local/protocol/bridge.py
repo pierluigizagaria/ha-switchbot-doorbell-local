@@ -2,6 +2,10 @@
 
 doorbell -> master -> (KCP, SD channel) -> RtspServer -> go2rtc -> WebRTC
 phone mic -> go2rtc backchannel -> RtspServer -> talk audio (KCP) -> doorbell
+
+The HD path serves the same audio and backchannel, with the video read from the
+monitor's own RTSP stream (Camera Account) once it flows, and the SD video
+until then or whenever it stops.
 """
 
 from __future__ import annotations
@@ -15,7 +19,9 @@ import time
 from . import g711
 from .appmsg import AppMessage
 from .client import DoorbellState, KeyProvider, RepeaterClient
-from .rtsp import RtspServer
+from .camera_account import StreamUrl
+from .rtsp import RtspServer, split_annexb
+from .rtsp_pull import RtspPuller
 from .views import ViewRequests
 
 _LOGGER = logging.getLogger(__name__)
@@ -29,6 +35,8 @@ MONITOR_REFRESH = 4.0  # renew before the monitor's five-second countdown expire
 MONITOR_RETRY_DELAY = 15.0  # a reconnecting background client must not reset the battery limit
 MONITOR_WARNING = 15.0
 NO_VIDEO_WARNING = 10.0  # seconds after a view request with no video from the monitor
+HD_GONE = 3.0  # seconds without HD frames before the HD path shows SD again
+HD_LINGER = 10.0  # keep reading the HD stream this long after its last player left
 
 
 class DoorbellBridge:
@@ -91,6 +99,19 @@ class DoorbellBridge:
             # In HA a single persistent go2rtc source can serve many short sessions.
             on_viewers=None if track_webrtc else self._viewers_changed,
         )
+        self.rtsp_hd = RtspServer(
+            rtsp_host,
+            0,
+            (rtsp_path or secrets.token_urlsafe(12)) + "-hd",
+            on_backchannel=self._backchannel,
+            on_backchannel_closed=self._backchannel_closed,
+            on_viewers=self._hd_viewers,
+        )
+        self._hd_puller: RtspPuller | None = None
+        self._hd_stop: asyncio.TimerHandle | None = None
+        self._hd_live = False  # the HD path is showing HD frames
+        self._hd_last = 0.0
+        self._sd_resume = True  # the HD path may show SD frames (from a keyframe)
         self._talk_buf = b""
         self._talk_last_sample = 0
         self._last_backchannel = 0.0
@@ -108,8 +129,55 @@ class DoorbellBridge:
     def stream_url(self) -> str:
         return self.rtsp.url
 
+    @property
+    def hd_stream_url(self) -> str:
+        return self.rtsp_hd.url
+
+    @property
+    def hd_live(self) -> bool:
+        return self._hd_live
+
+    def set_hd_source(self, stream: StreamUrl | None) -> None:
+        """The monitor's HD stream, or None to serve SD video on the HD path too."""
+        if self._hd_puller is not None:
+            asyncio.get_running_loop().create_task(self._hd_puller.stop())
+        self._hd_puller = RtspPuller(stream, self._hd_frame) if stream else None
+        self._hd_live = False
+        if self._hd_puller and self.rtsp_hd.viewers:
+            self._hd_puller.start()
+
+    def _hd_viewers(self, active: bool) -> None:
+        if self._hd_stop is not None:
+            self._hd_stop.cancel()
+            self._hd_stop = None
+        if self._hd_puller is None:
+            return
+        if active:
+            self._hd_puller.start()
+        else:
+            self._hd_stop = asyncio.get_running_loop().call_later(HD_LINGER, self._stop_hd_puller)
+
+    def _stop_hd_puller(self) -> None:
+        self._hd_stop = None
+        if self._hd_puller is not None and not self.rtsp_hd.viewers:
+            asyncio.get_running_loop().create_task(self._hd_puller.stop())
+            self._hd_live = False
+
+    def _hd_frame(self, annexb: bytes, time_us: int) -> None:
+        if not self._hd_live:
+            # Switch only on a keyframe that carries its parameter sets.
+            kinds = {nal[0] & 0x1F for nal in split_annexb(annexb)}
+            if 5 not in kinds or 7 not in kinds:
+                return
+            _LOGGER.debug("HD path: showing the HD stream")
+            self._hd_live = True
+            self._sd_resume = False
+        self._hd_last = time.monotonic()
+        self.rtsp_hd.push_video(annexb, time_us)
+
     async def start(self, initial_session: tuple[str, bytes] | None = None) -> None:
         await self.rtsp.start()
+        await self.rtsp_hd.start()
         self.client.start(initial_session)
         self._watch = asyncio.get_running_loop().create_task(self._watchdog())
 
@@ -120,7 +188,12 @@ class DoorbellBridge:
         self.views.reset()
         self._end_monitor("shutdown")
         await self.client.stop()
+        if self._hd_stop is not None:
+            self._hd_stop.cancel()
+        if self._hd_puller is not None:
+            await self._hd_puller.stop()
         await self.rtsp.stop()
+        await self.rtsp_hd.stop()
 
     # -- doorbell -> clients -------------------------------------------------
 
@@ -167,13 +240,29 @@ class DoorbellBridge:
                 "First video from the monitor %.1f s after the view request (RTSP players: %d)",
                 time.monotonic() - self._monitor_started, len(self.rtsp.sessions),
             )
-        self._video_deadline = time.monotonic() + STREAM_GONE
-        self.rtsp.push_video(msg.body, getattr(msg, "timestamp_us", None))
+        now = time.monotonic()
+        self._video_deadline = now + STREAM_GONE
+        source_us = getattr(msg, "timestamp_us", None)
+        self.rtsp.push_video(msg.body, source_us)
+        if not self.rtsp_hd.sessions:
+            return
+        if self._hd_live and now - self._hd_last > HD_GONE:
+            _LOGGER.debug("HD path: HD stream stopped, showing SD")
+            self._hd_live = False
+        if not self._hd_live:
+            if not self._sd_resume:
+                kinds = {nal[0] & 0x1F for nal in split_annexb(msg.body)}
+                if 5 not in kinds or 7 not in kinds:
+                    return
+                self._sd_resume = True
+            self.rtsp_hd.push_video(msg.body, source_us)
 
     def _audio(self, pcm16k: bytes) -> None:
         self.audio_packets += 1
-        if self.rtsp.sessions:
-            self.rtsp.push_audio_ulaw(g711.pcm16_to_ulaw(g711.downsample_16k_to_8k(pcm16k)))
+        if self.rtsp.sessions or self.rtsp_hd.sessions:
+            ulaw = g711.pcm16_to_ulaw(g711.downsample_16k_to_8k(pcm16k))
+            self.rtsp.push_audio_ulaw(ulaw)
+            self.rtsp_hd.push_audio_ulaw(ulaw)
 
     # -- clients -> doorbell -------------------------------------------------
 

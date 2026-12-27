@@ -1,0 +1,175 @@
+"""The HD path: reading the monitor's RTSP video and switching between HD and SD."""
+
+import asyncio
+import base64
+import struct
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+from protocol import bridge
+from protocol.camera_account import StreamUrl
+from protocol.rtsp_pull import H264Depacketizer, RtspPuller, video_control
+
+SPS = bytes.fromhex("6742c01e95a0280f68")
+PPS = bytes.fromhex("68ce3c80")
+IDR = bytes([0x65]) + bytes(range(200)) * 10
+P = bytes([0x41]) + b"\x01" * 50
+
+
+def rtp(payload: bytes, ts: int, marker: bool, seq: int = 1) -> bytes:
+    return struct.pack("!BBHII", 0x80, (0x80 if marker else 0) | 96, seq, ts, 1234) + payload
+
+
+def fu_a(nal: bytes, size: int = 300) -> list[bytes]:
+    body, out = nal[1:], []
+    for pos in range(0, len(body), size):
+        start, end = pos == 0, pos + size >= len(body)
+        header = (0x80 if start else 0) | (0x40 if end else 0) | (nal[0] & 0x1F)
+        out.append(bytes([(nal[0] & 0xE0) | 28, header]) + body[pos : pos + size])
+    return out
+
+
+def annexb(*nals: bytes) -> bytes:
+    return b"".join(b"\x00\x00\x00\x01" + n for n in nals)
+
+
+def test_depacketizer_single_stap_and_fu_a():
+    frames = []
+    d = H264Depacketizer(lambda data, t: frames.append((data, t)))
+    stap = bytes([24]) + struct.pack("!H", len(SPS)) + SPS + struct.pack("!H", len(PPS)) + PPS
+    d.packet(rtp(stap, 9000, False))
+    parts = fu_a(IDR)
+    for i, part in enumerate(parts):
+        d.packet(rtp(part, 9000, i == len(parts) - 1))
+    d.packet(rtp(P, 12000, True))
+    assert frames[0] == (annexb(SPS, PPS, IDR), 100_000)
+    assert frames[1] == (annexb(P), 133_333)
+
+
+def test_depacketizer_flushes_on_a_new_timestamp_without_marker():
+    frames = []
+    d = H264Depacketizer(lambda data, t: frames.append(data))
+    d.packet(rtp(P, 0, False))
+    d.packet(rtp(P, 3000, False))
+    assert frames == [annexb(P)]
+
+
+def test_video_control_reads_the_video_section():
+    sdp = "v=0\r\na=control:*\r\nm=video 0 RTP/AVP 96\r\na=control:trackID=0\r\nm=audio 0 RTP/AVP 97\r\na=control:trackID=1\r\n"
+    assert video_control(sdp) == "trackID=0"
+
+
+def make_bridge(monkeypatch):
+    clock = SimpleNamespace(now=100.0)
+    monkeypatch.setattr(bridge, "time", SimpleNamespace(monotonic=lambda: clock.now))
+    hub = bridge.DoorbellBridge("127.0.0.1", bytes.fromhex("020000000001"), None)
+    hub.rtsp.push_video = Mock()
+    hub.rtsp_hd.push_video = Mock()
+    hub.rtsp_hd.sessions = {object()}
+    return hub, clock
+
+
+def sd(*nals):
+    return SimpleNamespace(body=annexb(*nals), timestamp_us=1)
+
+
+def test_hd_path_shows_sd_until_an_hd_keyframe_then_only_hd(monkeypatch):
+    hub, clock = make_bridge(monkeypatch)
+    hub._video(sd(P))
+    assert hub.rtsp_hd.push_video.call_count == 1  # SD until HD flows
+    hub._hd_frame(annexb(P), 0)  # HD starts mid-GOP: wait for its keyframe
+    assert not hub.hd_live and hub.rtsp_hd.push_video.call_count == 1
+    hub._hd_frame(annexb(SPS, PPS, IDR), 0)
+    assert hub.hd_live and hub.rtsp_hd.push_video.call_count == 2
+    hub._video(sd(P))  # SD no longer reaches the HD path
+    assert hub.rtsp_hd.push_video.call_count == 2
+    assert hub.rtsp.push_video.call_count == 2  # the main path always gets SD
+
+
+def test_hd_path_falls_back_to_sd_from_a_keyframe(monkeypatch):
+    hub, clock = make_bridge(monkeypatch)
+    hub._hd_frame(annexb(SPS, PPS, IDR), 0)
+    clock.now += bridge.HD_GONE + 0.5
+    hub._video(sd(P))
+    assert not hub.hd_live and hub.rtsp_hd.push_video.call_count == 1
+    hub._video(sd(SPS, PPS, IDR))
+    assert hub.rtsp_hd.push_video.call_count == 2
+    hub._video(sd(P))
+    assert hub.rtsp_hd.push_video.call_count == 3
+
+
+def test_audio_reaches_both_paths(monkeypatch):
+    hub, _ = make_bridge(monkeypatch)
+    hub.rtsp.push_audio_ulaw = Mock()
+    hub.rtsp_hd.push_audio_ulaw = Mock()
+    hub._audio(b"\x00\x00" * 320)
+    assert hub.rtsp.push_audio_ulaw.call_count == 1 and hub.rtsp_hd.push_audio_ulaw.call_count == 1
+
+
+class FakeMonitor:
+    """Basic login, one video track, then an SPS/PPS/IDR access unit and a P frame."""
+
+    def __init__(self) -> None:
+        self.methods: list[str] = []
+
+    async def __aenter__(self):
+        self.server = await asyncio.start_server(self.handle, "127.0.0.1", 0)
+        self.port = self.server.sockets[0].getsockname()[1]
+        return self
+
+    async def __aexit__(self, *exc):
+        self.server.close()
+        await self.server.wait_closed()
+
+    async def handle(self, reader, writer):
+        token = base64.b64encode(b"admin:secret").decode()
+        try:
+            while True:
+                head = (await reader.readuntil(b"\r\n\r\n")).decode()
+                lines = head.split("\r\n")
+                method = lines[0].split(" ")[0]
+                headers = {k.strip().lower(): v.strip() for k, _, v in (line.partition(":") for line in lines[1:]) if k}
+                cseq = headers.get("cseq", "0")
+                if headers.get("authorization") != f"Basic {token}":
+                    writer.write(f'RTSP/1.0 401 Unauthorized\r\nCSeq: {cseq}\r\nWWW-Authenticate: Basic realm="x"\r\n\r\n'.encode())
+                    continue
+                self.methods.append(method)
+                if method == "DESCRIBE":
+                    body = "v=0\r\nm=video 0 RTP/AVP 96\r\na=rtpmap:96 H264/90000\r\na=control:trackID=0\r\n"
+                    writer.write(f"RTSP/1.0 200 OK\r\nCSeq: {cseq}\r\nContent-Length: {len(body)}\r\n\r\n{body}".encode())
+                elif method == "SETUP":
+                    writer.write(f"RTSP/1.0 200 OK\r\nCSeq: {cseq}\r\nSession: 42;timeout=60\r\nTransport: RTP/AVP/TCP;unicast;interleaved=0-1\r\n\r\n".encode())
+                elif method == "PLAY":
+                    writer.write(f"RTSP/1.0 200 OK\r\nCSeq: {cseq}\r\nSession: 42\r\n\r\n".encode())
+                    packets = [rtp(SPS, 0, False), rtp(PPS, 0, False)]
+                    parts = fu_a(IDR)
+                    packets += [rtp(p, 0, i == len(parts) - 1) for i, p in enumerate(parts)]
+                    packets.append(rtp(P, 3000, True))
+                    for packet in packets:
+                        writer.write(b"$\x00" + struct.pack("!H", len(packet)) + packet)
+                await writer.drain()
+        except (asyncio.IncompleteReadError, ConnectionError):
+            pass
+        finally:
+            writer.close()
+
+
+def test_puller_logs_in_and_reads_frames():
+    async def run():
+        async with FakeMonitor() as monitor:
+            frames = []
+            got = asyncio.Event()
+
+            def on_frame(data, t):
+                frames.append(data)
+                if len(frames) == 2:
+                    got.set()
+
+            url = f"rtsp://127.0.0.1:{monitor.port}/DEV/live0"
+            puller = RtspPuller(StreamUrl(url, "admin", "secret"), on_frame)
+            puller.start()
+            await asyncio.wait_for(got.wait(), 5)
+            await puller.stop()
+            assert frames == [annexb(SPS, PPS, IDR), annexb(P)]
+            assert monitor.methods == ["DESCRIBE", "SETUP", "PLAY"]
+    asyncio.run(run())
