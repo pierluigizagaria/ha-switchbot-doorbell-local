@@ -44,6 +44,7 @@ from .protocol.camera_account import (
     StreamUrl,
     discover_account,
     parse_stream_url,
+    probe,
 )
 from .protocol.client import DoorbellState
 
@@ -53,6 +54,8 @@ SNAPSHOT_DELAY = 2.0
 # A Camera Account check wakes the doorbell and waits this long for its stream.
 CAMERA_CHECK_SECONDS = 45
 CAMERA_CHECK_SESSION = "camera_account_check"
+# The monitor serves the HD stream only while the doorbell is streaming to it.
+HD_READY_SECONDS = 25
 
 
 class DoorbellHub:
@@ -114,6 +117,21 @@ class DoorbellHub:
     @property
     def doorbell_id(self) -> str:
         return self.bridge.client.doorbell_id or self.entry.data.get(CONF_DOORBELL_ID, "")
+
+    async def async_wait_hd_ready(self) -> None:
+        """Wait until the monitor serves the HD stream (only while the doorbell streams)."""
+        stream = self.camera_account
+        if stream is None:
+            return
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + HD_READY_SECONDS
+        while loop.time() < deadline:
+            try:
+                await probe(stream, timeout=5)
+                return
+            except CameraAccountError:
+                await asyncio.sleep(1.5)
+        _LOGGER.debug("HD stream not ready after %s s", HD_READY_SECONDS)
 
     def _doorbell_candidates(self) -> list[str]:
         """The doorbell's ID is its Bluetooth address without colons.

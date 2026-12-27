@@ -201,7 +201,8 @@ Good to know:
 - The HD camera has video and the doorbell's audio. Talk-back stays on the main
   camera, and so do Doorbell Companion calls.
 - Its still image is the main camera's, so a dashboard thumbnail doesn't keep
-  waking the doorbell. Opening the HD stream does wake it, like the app's live view:
+  waking the doorbell. Opening the HD camera wakes it by itself and waits a few
+  seconds for the monitor's stream, like the app's live view:
   don't record it around the clock on a battery doorbell.
 - The stream is plain RTSP on your network with a password, which SwitchBot itself
   describes as less secure than its encrypted video. The login is stored in the

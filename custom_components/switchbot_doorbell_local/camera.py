@@ -139,6 +139,31 @@ class DoorbellCamera(DoorbellEntity, Camera):
         return await self.hub.async_snapshot()
 
 
+class _HdSessionProvider(_SessionProvider):
+    """Opening the HD camera wakes the doorbell, then waits for the monitor's stream."""
+
+    def __init__(self, provider, hub) -> None:
+        super().__init__(provider, hub.bridge)
+        self.hub = hub
+
+    async def async_handle_async_webrtc_offer(self, camera, offer_sdp, session_id, send_message):
+        @callback
+        def receive(message):
+            if isinstance(message, WebRTCError):
+                self._forget(session_id)
+            send_message(message)
+
+        self._sessions.add(session_id)
+        try:
+            # A player's explicit request: wake even if automatic wake is off.
+            self.bridge.hold_video(session_id)
+            await self.hub.async_wait_hd_ready()
+            await self.provider.async_handle_async_webrtc_offer(camera, offer_sdp, session_id, receive)
+        except BaseException:
+            self._forget(session_id)
+            raise
+
+
 class CameraAccountCamera(DoorbellEntity, Camera):
     """The monitor's own RTSP stream (SwitchBot Camera Account), usually higher resolution.
 
@@ -150,6 +175,15 @@ class CameraAccountCamera(DoorbellEntity, Camera):
     def __init__(self, hub) -> None:
         DoorbellEntity.__init__(self, hub, "camera_hd")
         Camera.__init__(self)
+        self._session_provider: _HdSessionProvider | None = None
+
+    async def _async_get_supported_webrtc_provider(self, fn):
+        provider = await super()._async_get_supported_webrtc_provider(fn)
+        if provider is None:
+            self._session_provider = None
+        elif self._session_provider is None or self._session_provider.provider is not provider:
+            self._session_provider = _HdSessionProvider(provider, self.hub)
+        return self._session_provider
 
     async def stream_source(self) -> str | None:
         stream = self.hub.camera_account
