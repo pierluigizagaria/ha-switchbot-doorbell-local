@@ -23,7 +23,9 @@ import time
 from . import appmsg
 from .appmsg import Module, MsgType
 from .handshake import HandshakeError, WrongKeyError, decrypt, handshake
+from .camera_account import h264_sps_size
 from .kcp import KcpSession
+from .rtsp import split_annexb
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -121,6 +123,10 @@ class RepeaterClient:
         self._counter = random.randrange(255)
         self.sessions_started = 0
         self.video_keyframes = 0
+        # Size read from the last keyframe's SPS, e.g. (640, 360); None until one arrives.
+        self.video_size: tuple[int, int] | None = None
+        # Size the monitor writes in each video frame's header.
+        self.video_header_size: tuple[int, int] | None = None
         self.keyframe_errors = 0
         self.keyframe_reconnects = 0
         self.channel_timeouts = 0
@@ -276,6 +282,18 @@ class RepeaterClient:
         self._talking = False
         self._talk_requested_at = 0.0
 
+    def _read_video_size(self, data: bytes) -> None:
+        for nal in split_annexb(data):
+            if nal and nal[0] & 0x1F == 7:
+                try:
+                    size = h264_sps_size(nal)
+                except (IndexError, ValueError):
+                    return
+                if size != self.video_size:
+                    _LOGGER.info("Video from the monitor: %dx%d", *size)
+                    self.video_size = size
+                return
+
     def channel_status(self) -> dict:
         """Only transport counters, never media payloads or addresses."""
         now = time.monotonic()
@@ -313,6 +331,11 @@ class RepeaterClient:
             self._on_state(self.state)
 
     # -- talk --------------------------------------------------------------
+
+    @property
+    def doorbell_id(self) -> str:
+        """The doorbell's address as the master writes it, once it has streamed."""
+        return self._doorbell_id
 
     @property
     def connected(self) -> bool:
@@ -393,7 +416,11 @@ class RepeaterClient:
                 return
             self.video_keyframes += 1
             self._failed_keyframes = 0
+            self._read_video_size(msg.body)
         if msg.is_video:
+            if msg.width and msg.height and (msg.width, msg.height) != self.video_header_size:
+                _LOGGER.info("Video header from the monitor: %dx%d (channel %d)", msg.width, msg.height, channel)
+                self.video_header_size = (msg.width, msg.height)
             if not self.state.streaming or (msg.type == MsgType.VIDEO_KEY and not self.state.video_ready):
                 self.state.streaming = True
                 self.state.video_ready = msg.type == MsgType.VIDEO_KEY

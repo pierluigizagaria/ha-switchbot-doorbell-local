@@ -18,6 +18,7 @@ from .const import (
     CONF_CAMERA_PASSWORD,
     CONF_CAMERA_URL,
     CONF_CAMERA_USERNAME,
+    CONF_DOORBELL_ID,
     CONF_ENCRYPTION_KEY,
     CONF_KEY_ID,
     CONF_MONITOR_TIMEOUT,
@@ -32,12 +33,23 @@ from .const import (
 )
 from .protocol.blekey import fetch_repeater_info
 from .protocol.bridge import DoorbellBridge
-from .protocol.camera_account import CameraAccountError, StreamUrl, parse_stream_url
+from .protocol.camera_account import (
+    CameraAccountError,
+    DoorbellUnknown,
+    InvalidAuth,
+    ProbeResult,
+    StreamUrl,
+    discover_account,
+    parse_stream_url,
+)
 from .protocol.client import DoorbellState
 
 _LOGGER = logging.getLogger(__name__)
 
 SNAPSHOT_DELAY = 2.0
+# A Camera Account check wakes the doorbell and waits this long for its stream.
+CAMERA_CHECK_SECONDS = 45
+CAMERA_CHECK_SESSION = "camera_account_check"
 
 
 class DoorbellHub:
@@ -85,11 +97,46 @@ class DoorbellHub:
         if not url:
             return None
         try:
-            return parse_stream_url(
+            stream = parse_stream_url(
                 url, self.options.get(CONF_CAMERA_USERNAME, ""), self.options.get(CONF_CAMERA_PASSWORD, "")
             )
         except CameraAccountError:
             return None
+        host = self.entry.data[CONF_HOST]
+        if stream.host and stream.host != host:
+            # The monitor moved: keep the stream path, follow the monitor's address.
+            stream = parse_stream_url(stream.url.replace(f"//{stream.host}", f"//{host}", 1), stream.username, stream.password)
+        return stream
+
+    @property
+    def doorbell_id(self) -> str:
+        return self.bridge.client.doorbell_id or self.entry.data.get(CONF_DOORBELL_ID, "")
+
+    async def async_check_camera_account(
+        self, username: str, password: str
+    ) -> list[tuple[StreamUrl, ProbeResult]]:
+        """Wake the doorbell, then list the streams the monitor serves with this login."""
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + CAMERA_CHECK_SECONDS
+        error: CameraAccountError = DoorbellUnknown()
+        self.bridge.hold_video(CAMERA_CHECK_SESSION)
+        try:
+            while True:
+                doorbell_id = self.doorbell_id
+                if doorbell_id:
+                    try:
+                        return await discover_account(
+                            self.entry.data[CONF_HOST], doorbell_id, username, password, timeout=8
+                        )
+                    except InvalidAuth:
+                        raise
+                    except CameraAccountError as err:
+                        error = err
+                if loop.time() >= deadline:
+                    raise error if self.doorbell_id else DoorbellUnknown()
+                await asyncio.sleep(3)
+        finally:
+            self.bridge.close_view(CAMERA_CHECK_SESSION)
 
     async def async_start(self) -> None:
         session = self.hass.data.get(DOMAIN, {}).pop(self.entry.data[CONF_REPEATER_MAC], None)
@@ -144,6 +191,12 @@ class DoorbellHub:
 
     @callback
     def _on_state(self, state: DoorbellState) -> None:
+        doorbell_id = self.bridge.client.doorbell_id
+        if doorbell_id and doorbell_id != self.entry.data.get(CONF_DOORBELL_ID):
+            # Remember it, so the Camera Account address is known after a restart too.
+            self.hass.config_entries.async_update_entry(
+                self.entry, data={**self.entry.data, CONF_DOORBELL_ID: doorbell_id}
+            )
         if self._warning_active and not self.bridge.monitoring:
             persistent_notification.async_dismiss(self.hass, self._warning_id)
             self._warning_active = False

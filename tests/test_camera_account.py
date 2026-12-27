@@ -327,3 +327,43 @@ def test_discover_wrong_password_stops_early():
                 await ca.discover(srv.url("/MAC/live1"), "admin", "nope", timeout=5)
             assert len(srv.requests) == 2  # no guessing on the other paths
     asyncio.run(run())
+
+
+def test_client_reads_the_size_of_received_keyframes():
+    from protocol.client import RepeaterClient
+
+    client = RepeaterClient.__new__(RepeaterClient)
+    client.video_size = None
+    client.video_header_size = None
+    frame = b"\x00\x00\x00\x01" + make_sps(2304, 1296, profile=100) + b"\x00\x00\x00\x01\x68\xee\x3c\x80\x00\x00\x01\x65\x88"
+    client._read_video_size(frame)
+    assert client.video_size == (2304, 1296)
+    client._read_video_size(b"\x00\x00\x01\x41\x9a")  # no SPS: keep the last size
+    assert client.video_size == (2304, 1296)
+
+
+def test_account_url_is_built_from_the_monitor_and_the_doorbell():
+    assert ca.account_url("192.168.1.20", "B0E9FE000001") == "rtsp://192.168.1.20:554/B0E9FE000001/live1"
+    assert ca.account_url("fe80::1", "B0E9FE000001", "live0") == "rtsp://[fe80::1]:554/B0E9FE000001/live0"
+
+
+def test_discover_account_lists_the_qualities_under_the_doorbell_path():
+    async def run():
+        async with FakeRtsp(sizes={"live0": (2304, 1296), "live1": (640, 360)}) as srv:
+            found = await ca.discover_account("127.0.0.1", "DEV", "admin", "secret", timeout=5, port=srv.port)
+            assert [(ca.stream_name(s), i.as_dict()["resolution"]) for s, i in found] == [
+                ("live0", "2304x1296"), ("live1", "640x360"),
+            ]
+            assert all("/DEV/" in s.url and s.password == "secret" for s, _ in found)
+    asyncio.run(run())
+
+
+def test_discover_account_wrong_password_and_no_stream():
+    async def run():
+        async with FakeRtsp() as srv:
+            with pytest.raises(ca.InvalidAuth):
+                await ca.discover_account("127.0.0.1", "DEV", "admin", "nope", timeout=5, port=srv.port)
+        async with FakeRtsp(sizes={}) as srv:
+            with pytest.raises(ca.CannotConnect):
+                await ca.discover_account("127.0.0.1", "DEV", "admin", "secret", timeout=5, port=srv.port)
+    asyncio.run(run())

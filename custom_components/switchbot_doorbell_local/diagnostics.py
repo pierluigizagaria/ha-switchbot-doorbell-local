@@ -44,6 +44,10 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: Doorbel
         "companion_call": bridge.views.call is not None,
         "monitor_active": bridge.monitoring,
         "channels": client.channel_status(),
+        "video_resolution": {
+            "keyframe_sps": "%dx%d" % client.video_size if client.video_size else None,
+            "frame_header": "%dx%d" % client.video_header_size if client.video_header_size else None,
+        },
         "counters": {
             "sessions_started": client.sessions_started,
             "monitor_requests": client.monitor_requests,

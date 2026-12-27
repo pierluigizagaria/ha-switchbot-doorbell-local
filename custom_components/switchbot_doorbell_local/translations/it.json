@@ -51,22 +51,6 @@
       "auth": {
         "title": "Accedi con SwitchBot",
         "description": "Completa l'accesso nella finestra di SwitchBot."
-      },
-      "camera_account": {
-        "title": "Camera Account (facoltativo)",
-        "description": "L'integrazione ti dà già una telecamera dal collegamento da monitor secondario (640×360, con interfono). Se attivi **Camera Account** nell'app SwitchBot, il monitor serve il campanello anche in RTSP, forse a risoluzione più alta. Copia l'URL dello stream che mostra l'app, con nome utente e password. Lascia vuoto per saltare: puoi aggiungerlo dopo dalle opzioni.",
-        "data": {
-          "camera_account_url": "URL dello stream Camera Account (facoltativo)",
-          "camera_account_username": "Nome utente Camera Account",
-          "camera_account_password": "Password Camera Account"
-        }
-      },
-      "camera_quality": {
-        "title": "Stream Camera Account",
-        "description": "Stream offerti dal monitor:\n{streams}\n\nScegli quello per la telecamera **Video HD**. L'interfono resta sulla telecamera principale.",
-        "data": {
-          "stream": "Stream"
-        }
       }
     },
     "error": {
@@ -78,10 +62,7 @@
       "cannot_connect": "Il monitor non ha accettato la connessione da monitor secondario",
       "unknown": "Errore inatteso",
       "invalid_auth": "Accesso a SwitchBot non riuscito. Verifica le credenziali e riprova.",
-      "no_monitor_ip": "Il monitor non ha fornito un IP valido. Ripeti la configurazione indicando il suo IP.",
-      "camera_unreachable": "Lo stream del monitor non ha risposto. Controlla che Camera Account sia attivo e che l'indirizzo sia giusto. Se il campanello dorme, apri la sua diretta e riprova.",
-      "camera_invalid_auth": "Il monitor ha rifiutato nome utente o password di Camera Account.",
-      "camera_invalid_url": "Inserisci un indirizzo rtsp://."
+      "no_monitor_ip": "Il monitor non ha fornito un IP valido. Ripeti la configurazione indicando il suo IP."
     },
     "abort": {
       "already_configured": "Questo monitor è già configurato",
@@ -103,14 +84,13 @@
           "talk_volume": "Volume della voce al campanello (1-10)",
           "auto_monitor": "Sveglia il campanello aprendo la diretta",
           "monitor_timeout": "Limite di durata della diretta",
-          "camera_account_url": "URL dello stream Camera Account (facoltativo)",
           "camera_account_username": "Nome utente Camera Account",
           "camera_account_password": "Password Camera Account"
         },
         "description": "La diretta WebRTC può svegliare il campanello. Disattiva il risveglio automatico se usi una dashboard sempre aperta. Puoi comunque rispondere da Doorbell Companion.",
         "data_description": {
-          "camera_account_url": "Attiva Camera Account nell'app SwitchBot e copia l'URL dello stream che mostra (rtsp://…). Aggiunge una telecamera a risoluzione più alta, solo video e audio del campanello. Lascia vuoto per toglierla.",
-          "camera_account_password": "Lascia vuoto per mantenere la password salvata."
+          "camera_account_password": "Lascia vuoto per mantenere la password salvata.",
+          "camera_account_username": "Attiva Camera Account nell'app SwitchBot, poi inserisci nome utente e password. L'integrazione trova lo stream da sola, sveglia il campanello per verificarlo e mostra le qualità disponibili. Aggiunge una telecamera HD con video e audio del campanello. Svuota entrambi i campi per toglierla."
         }
       },
       "camera_quality": {
@@ -122,10 +102,11 @@
       }
     },
     "error": {
-      "invalid_url": "Inserisci un indirizzo rtsp://.",
       "invalid_auth": "Il monitor ha rifiutato nome utente o password di Camera Account.",
-      "cannot_connect": "Lo stream del monitor non ha risposto. Controlla che Camera Account sia attivo e che l'indirizzo sia giusto. Se il campanello dorme, apri la sua diretta e riprova.",
-      "unknown": "Errore imprevisto durante la verifica dello stream."
+      "cannot_connect": "Lo stream del monitor non ha risposto. Verifica che Camera Account sia attivo nell'app SwitchBot e riprova.",
+      "unknown": "Errore imprevisto durante la verifica dello stream.",
+      "doorbell_unknown": "Il campanello non ha trasmesso entro 45 secondi, quindi il suo indirizzo non è ancora noto. Premi il campanello o apri la diretta, poi riprova.",
+      "not_loaded": "L'integrazione non è in esecuzione. Attendi che il monitor sia collegato e riprova."
     }
   },
   "entity": {

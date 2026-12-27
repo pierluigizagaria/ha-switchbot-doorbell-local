@@ -51,22 +51,6 @@
       "auth": {
         "title": "Sign in with SwitchBot",
         "description": "Finish signing in in the SwitchBot window."
-      },
-      "camera_account": {
-        "title": "Camera Account (optional)",
-        "description": "The integration already gives you a camera from the secondary-monitor link (640×360, with talk-back). If you turn on **Camera Account** in the SwitchBot app, the monitor also serves the doorbell over RTSP, possibly at a higher resolution. Copy the stream URL the app shows, with its username and password. Leave empty to skip; you can add it later from the options.",
-        "data": {
-          "camera_account_url": "Camera Account stream URL (optional)",
-          "camera_account_username": "Camera Account username",
-          "camera_account_password": "Camera Account password"
-        }
-      },
-      "camera_quality": {
-        "title": "Camera Account stream",
-        "description": "Streams the monitor offers:\n{streams}\n\nChoose the one for the **HD video** camera. Talk-back stays on the main camera.",
-        "data": {
-          "stream": "Stream"
-        }
       }
     },
     "error": {
@@ -78,10 +62,7 @@
       "cannot_connect": "The monitor did not accept the secondary-monitor connection",
       "unknown": "Unexpected error",
       "invalid_auth": "SwitchBot sign-in failed. Check your credentials and try again.",
-      "no_monitor_ip": "The monitor did not report a valid IP address. Start setup again and enter the monitor IP address.",
-      "camera_unreachable": "The monitor's stream did not answer. Check that Camera Account is on and the address is right. If the doorbell is asleep, open its live view and try again.",
-      "camera_invalid_auth": "The monitor rejected the Camera Account username or password.",
-      "camera_invalid_url": "Enter an rtsp:// address."
+      "no_monitor_ip": "The monitor did not report a valid IP address. Start setup again and enter the monitor IP address."
     },
     "abort": {
       "already_configured": "This monitor is already configured",
@@ -103,14 +84,13 @@
           "talk_volume": "Talk volume at the doorbell (1-10)",
           "auto_monitor": "Wake the doorbell when opening live video",
           "monitor_timeout": "Live view time limit",
-          "camera_account_url": "Camera Account stream URL (optional)",
           "camera_account_username": "Camera Account username",
           "camera_account_password": "Camera Account password"
         },
         "description": "Opening a WebRTC live view can wake the doorbell. Disable automatic wake for always-on dashboards. You can still answer Doorbell Companion calls.",
         "data_description": {
-          "camera_account_url": "Turn on Camera Account in the SwitchBot app and copy the stream URL it shows (rtsp://…). Adds a higher-resolution camera, video and doorbell audio only. Leave empty to remove it.",
-          "camera_account_password": "Leave empty to keep the saved password."
+          "camera_account_password": "Leave empty to keep the saved password.",
+          "camera_account_username": "Turn on Camera Account in the SwitchBot app, then enter its username and password. The integration finds the stream itself, wakes the doorbell to check it, and lists the available qualities. Adds an HD camera with video and doorbell audio. Clear both fields to remove it."
         }
       },
       "camera_quality": {
@@ -122,10 +102,11 @@
       }
     },
     "error": {
-      "invalid_url": "Enter an rtsp:// address.",
       "invalid_auth": "The monitor rejected the Camera Account username or password.",
-      "cannot_connect": "The monitor's stream did not answer. Check that Camera Account is on and the address is right. If the doorbell is asleep, open its live view and try again.",
-      "unknown": "Unexpected error while checking the stream."
+      "cannot_connect": "The monitor's stream did not answer. Check that Camera Account is on in the SwitchBot app, then try again.",
+      "unknown": "Unexpected error while checking the stream.",
+      "doorbell_unknown": "The doorbell did not stream within 45 seconds, so its address is not known yet. Press the doorbell or open its live view, then try again.",
+      "not_loaded": "The integration is not running. Wait until the monitor is connected, then try again."
     }
   },
   "entity": {

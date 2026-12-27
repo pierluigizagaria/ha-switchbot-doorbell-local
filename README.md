@@ -186,11 +186,15 @@ integration adds a second camera, **HD video**, with that stream.
 
 1. In the SwitchBot app, open the doorbell's settings, turn on **Camera Account**
    and set a username and password.
-2. Copy the stream URL the app shows (`rtsp://…/<doorbell MAC>/live1`).
-3. Enter it with the username and password during setup, or later in the
-   integration's options. The integration logs in once to check it, then lists the
-   streams the monitor offers with their resolution, codec and frame rate. Pick the
-   one for the HD camera.
+2. In Home Assistant, open the integration's options (**Configure**) and enter that
+   username and password. There's no address to copy: the integration builds it from
+   the monitor's address and the doorbell's ID, which it learns the first time the
+   doorbell streams.
+3. On submit, the integration wakes the doorbell, logs in once, and lists the streams
+   the monitor offers with their resolution, codec and frame rate. Pick the one for
+   the HD camera.
+
+To remove the HD camera, clear both fields.
 
 Good to know:
 
@@ -225,7 +229,7 @@ config entry ID and the device ID.
 | Talk volume at the doorbell | 5 | speaker volume for your voice, 1–10 |
 | Wake the doorbell when opening live video | on | a live view wakes the doorbell |
 | Live view time limit | 120 s | how long one live view keeps the doorbell awake |
-| Camera Account stream URL, username, password | empty | adds the **HD video** camera; see [Optional HD camera](#optional-hd-camera-camera-account) |
+| Camera Account username, password | empty | adds the **HD video** camera; see [Optional HD camera](#optional-hd-camera-camera-account) |
 
 ## Troubleshooting
 

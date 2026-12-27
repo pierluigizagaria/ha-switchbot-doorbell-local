@@ -203,6 +203,14 @@ class DoorbellBridge:
         if self.views.active:
             self._start_monitor()
 
+    def hold_video(self, session: str) -> None:
+        """Wake the doorbell for a check, whatever the automatic-wake option says."""
+        if session in self.views.sessions:
+            return
+        self.views.sessions.add(session)
+        self.views.viewers.add(session)
+        self._start_monitor()
+
     def close_view(self, session: str) -> None:
         if session not in self.views.sessions:
             return

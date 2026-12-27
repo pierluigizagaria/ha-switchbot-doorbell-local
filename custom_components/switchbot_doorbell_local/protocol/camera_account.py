@@ -43,6 +43,12 @@ class CannotConnect(CameraAccountError):
     reason = "cannot_connect"
 
 
+class DoorbellUnknown(CameraAccountError):
+    """The doorbell never streamed, so its RTSP path is not known yet."""
+
+    reason = "doorbell_unknown"
+
+
 @dataclass(frozen=True, slots=True)
 class StreamUrl:
     """An RTSP URL split into the part without the login, and the login."""
@@ -141,6 +147,34 @@ async def discover(
             continue
         if other_info != info or other_info.width is None:
             found.append((other, other_info))
+    return found
+
+
+def account_url(host: str, doorbell_id: str, name: str = "live1", port: int = DEFAULT_PORT) -> str:
+    """The monitor's Camera Account address: rtsp://<monitor>:554/<doorbell id>/<name>."""
+    if ":" in host:
+        host = f"[{host}]"
+    return f"rtsp://{host}:{port}/{doorbell_id}/{name}"
+
+
+async def discover_account(
+    host: str, doorbell_id: str, username: str, password: str, timeout: float = PROBE_TIMEOUT,
+    port: int = DEFAULT_PORT,
+) -> list[tuple[StreamUrl, ProbeResult]]:
+    """Probe every stream name under the doorbell's path. A wrong login is an error."""
+    found: list[tuple[StreamUrl, ProbeResult]] = []
+    for name in STREAM_NAMES:
+        stream = StreamUrl(account_url(host, doorbell_id, name, port), username, password)
+        try:
+            info = await probe(stream, timeout)
+        except InvalidAuth:
+            raise
+        except CameraAccountError:
+            continue
+        if info.width is None or all(info != other for _, other in found):
+            found.append((stream, info))
+    if not found:
+        raise CannotConnect
     return found
 
 
