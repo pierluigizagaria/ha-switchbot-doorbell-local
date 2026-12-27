@@ -22,6 +22,7 @@ _LOGGER = logging.getLogger(__name__)
 
 START = b"\x00\x00\x00\x01"
 KEEPALIVE = 20.0
+FIRST_PACKET = 3.0  # a fresh session that sends nothing this long is stale: reconnect
 RETRY = 0.5  # the monitor answers 404 until the doorbell streams: look often
 READ_TIMEOUT = 10.0
 _MAX_HEADER = 16 * 1024
@@ -177,6 +178,7 @@ class RtspPuller:
             asyncio.open_connection(parts.hostname, parts.port or DEFAULT_PORT), READ_TIMEOUT
         )
         client = _Client(reader, writer, self.stream)
+        session = ""
         try:
             status, headers, body = await client.request("DESCRIBE", self.stream.url, {"Accept": "application/sdp"})
             if status != 200:
@@ -201,7 +203,12 @@ class RtspPuller:
             loop = asyncio.get_running_loop()
             next_keepalive = loop.time() + KEEPALIVE
             next_report = loop.time() + 5
+            started = loop.time()
             while True:
+                if not depacketizer.packets and loop.time() - started > FIRST_PACKET:
+                    # Reopened right after a previous view, the monitor can
+                    # accept PLAY and then send nothing: start over.
+                    raise PullError("no video after PLAY")
                 if loop.time() >= next_report:
                     next_report = loop.time() + 30
                     _LOGGER.debug(
@@ -209,7 +216,9 @@ class RtspPuller:
                         depacketizer.packets, self.frames, depacketizer.seq_gaps,
                         depacketizer.damaged_units,
                     )
-                first = await asyncio.wait_for(reader.readexactly(1), READ_TIMEOUT)
+                first = await asyncio.wait_for(
+                    reader.readexactly(1), READ_TIMEOUT if depacketizer.packets else FIRST_PACKET
+                )
                 if first == b"$":
                     ch, length = struct.unpack("!BH", await reader.readexactly(3))
                     data = await reader.readexactly(length)
@@ -221,6 +230,12 @@ class RtspPuller:
                     next_keepalive = loop.time() + KEEPALIVE
                     client.send("GET_PARAMETER", self.stream.url, {"Session": session})
         finally:
+            if session:
+                try:  # free the monitor's RTSP session now, not at its own timeout
+                    client.send("TEARDOWN", self.stream.url, {"Session": session})
+                    await asyncio.wait_for(writer.drain(), 1)
+                except (OSError, TimeoutError, RuntimeError):
+                    pass
             writer.close()
             try:
                 await writer.wait_closed()

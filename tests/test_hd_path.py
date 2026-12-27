@@ -133,8 +133,9 @@ def test_audio_reaches_both_paths(monkeypatch):
 class FakeMonitor:
     """Basic login, one video track, then an SPS/PPS/IDR access unit and a P frame."""
 
-    def __init__(self) -> None:
+    def __init__(self, silent_plays: int = 0) -> None:
         self.methods: list[str] = []
+        self.silent_plays = silent_plays  # PLAYs answered with no video (a stale session)
 
     async def __aenter__(self):
         self.server = await asyncio.start_server(self.handle, "127.0.0.1", 0)
@@ -165,6 +166,10 @@ class FakeMonitor:
                     writer.write(f"RTSP/1.0 200 OK\r\nCSeq: {cseq}\r\nSession: 42;timeout=60\r\nTransport: RTP/AVP/TCP;unicast;interleaved=0-1\r\n\r\n".encode())
                 elif method == "PLAY":
                     writer.write(f"RTSP/1.0 200 OK\r\nCSeq: {cseq}\r\nSession: 42\r\n\r\n".encode())
+                    if self.silent_plays:
+                        self.silent_plays -= 1
+                        await writer.drain()
+                        continue
                     packets = [rtp(SPS, 0, False), rtp(PPS, 0, False)]
                     parts = fu_a(IDR)
                     packets += [rtp(p, 0, i == len(parts) - 1) for i, p in enumerate(parts)]
@@ -195,7 +200,27 @@ def test_puller_logs_in_and_reads_frames():
             await asyncio.wait_for(got.wait(), 5)
             await puller.stop()
             assert frames == [annexb(SPS, PPS, IDR), annexb(P)]
-            assert monitor.methods == ["DESCRIBE", "SETUP", "PLAY"]
+            assert monitor.methods[:3] == ["DESCRIBE", "SETUP", "PLAY"]
+    asyncio.run(run())
+
+
+def test_puller_reconnects_a_session_that_sends_nothing(monkeypatch):
+    from protocol import rtsp_pull
+    monkeypatch.setattr(rtsp_pull, "FIRST_PACKET", 0.3)
+    monkeypatch.setattr(rtsp_pull, "RETRY", 0.05)
+
+    async def run():
+        async with FakeMonitor(silent_plays=1) as monitor:
+            got = asyncio.Event()
+            puller = RtspPuller(
+                StreamUrl(f"rtsp://127.0.0.1:{monitor.port}/DEV/live0", "admin", "secret"),
+                lambda data, t: got.set(),
+            )
+            puller.start()
+            await asyncio.wait_for(got.wait(), 5)
+            await asyncio.wait_for(puller.stop(), 5)
+            assert monitor.methods.count("PLAY") == 2
+            assert "TEARDOWN" in monitor.methods  # the stale session was released
     asyncio.run(run())
 
 
