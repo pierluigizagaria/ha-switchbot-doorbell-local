@@ -90,6 +90,46 @@ def test_disconnect_clears_transient_call_state():
     assert not any((state.streaming, state.ringing, state.human, state.motion, state.talk_owner))
 
 
+def test_ring_display_message_matches_the_masters_ring():
+    raw = appmsg.ring_display("B0E9FE8E168C", 31274144000)
+    msg = appmsg.parse(raw)
+    assert msg.type == MsgType.MODULE and raw[10] == 2
+    assert struct.unpack_from("<4I", msg.body) == (0, Module.LVGL, 8, 1)
+    m = appmsg.parse_module(msg)
+    assert m.topic == "media/stream"
+    assert m.data == {"timestamp": 31274144, "cliId": "B0E9FE8E168C", "type": "playring"}
+
+
+def test_ring_display_needs_a_connection_and_is_throttled(monkeypatch):
+    class Kcp:
+        def __init__(self):
+            self.sent = []
+
+        def send(self, data):
+            self.sent.append(data)
+
+    class Chan:
+        kcp = Kcp()
+
+    client = RepeaterClient("localhost", bytes.fromhex("020000000001"), None)
+    assert not client.ring_display()
+    from protocol import client as client_mod
+
+    client._channels = {client_mod.CHANNEL_DATA: Chan(), client_mod.CHANNEL_SD: Chan()}
+    client._set_connected(True)
+    now = [100.0]
+    monkeypatch.setattr(client_mod.time, "monotonic", lambda: now[0])
+    body = struct.pack("<4I", 0, 2, 8, 1) + b'media/stream={"cliId":"B0E9FE8E168C","type":"pushplay"}'
+    client._handle_module(appmsg.parse_module(appmsg.parse(appmsg.build(MsgType.MODULE, body, byte10=2))))
+    assert client.ring_display()
+    assert not client.ring_display()
+    now[0] += 6
+    assert client.ring_display()
+    sent = Chan.kcp.sent
+    assert len(sent) == 2
+    assert appmsg.parse_module(appmsg.parse(sent[0])).data["cliId"] == "B0E9FE8E168C"
+
+
 # -- KCP --------------------------------------------------------------------
 
 

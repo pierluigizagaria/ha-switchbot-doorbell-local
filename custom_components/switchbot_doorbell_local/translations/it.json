@@ -129,6 +129,11 @@
       "wifi_signal": {
         "name": "Segnale Wi-Fi"
       }
+    },
+    "button": {
+      "ring_monitor": {
+        "name": "Fai suonare il monitor"
+      }
     }
   },
   "selector": {
@@ -136,6 +141,11 @@
       "options": {
         "manual": "Manuale"
       }
+    }
+  },
+  "exceptions": {
+    "ring_failed": {
+      "message": "Il monitor non è collegato, oppure gli è già stato chiesto di suonare meno di 5 secondi fa."
     }
   }
 }

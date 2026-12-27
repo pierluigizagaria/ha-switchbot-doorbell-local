@@ -129,6 +129,11 @@
       "wifi_signal": {
         "name": "WLAN-Signal"
       }
+    },
+    "button": {
+      "ring_monitor": {
+        "name": "Monitor klingeln lassen"
+      }
     }
   },
   "selector": {
@@ -136,6 +141,11 @@
       "options": {
         "manual": "Manuell"
       }
+    }
+  },
+  "exceptions": {
+    "ring_failed": {
+      "message": "Der Monitor ist nicht verbunden, oder er hat vor weniger als 5 Sekunden schon geklingelt."
     }
   }
 }

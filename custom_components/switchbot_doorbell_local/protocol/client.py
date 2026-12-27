@@ -116,6 +116,8 @@ class RepeaterClient:
         self._talk_requested_at = 0.0
         self._media_key: tuple[bytes, bytes] | None = None
         self._last_ring = 0.0
+        self._last_ring_sent = 0.0
+        self._doorbell_id = ""
         self._counter = random.randrange(255)
         self.sessions_started = 0
         self.video_keyframes = 0
@@ -349,6 +351,19 @@ class RepeaterClient:
             appmsg.module_message(appmsg.MEDIA_TALK_BUTTON, Module.MEDIA, payload, int(time.time() * 1e6))
         )
 
+    def ring_display(self) -> bool:
+        """Make the main monitor ring, as if the doorbell had been pressed.
+
+        At most once every 5 seconds. Returns False when not connected or throttled.
+        """
+        data = self._channels.get(CHANNEL_DATA)
+        now = time.monotonic()
+        if data is None or not self.connected or now - self._last_ring_sent < 5:
+            return False
+        self._last_ring_sent = now
+        data.kcp.send(appmsg.ring_display(self._doorbell_id, int(time.time() * 1e6)))
+        return True
+
     def send_talk_audio(self, pcm16: bytes) -> None:
         """Send 640 bytes (20 ms) of 16 kHz mono PCM to the doorbell speaker."""
         sd = self._channels.get(CHANNEL_SD)
@@ -413,9 +428,13 @@ class RepeaterClient:
             self.state.human = bool(data.get("human"))
             self.state.motion = bool(data.get("motion"))
             changed = True
-        elif m.topic == "media/stream" and data.get("type") == "pushplay":
-            self.state.streaming = True
-            changed = True
+        elif m.topic == "media/stream":
+            cli = data.get("cliId")
+            if isinstance(cli, str) and len(cli) == 12:
+                self._doorbell_id = cli
+            if data.get("type") == "pushplay":
+                self.state.streaming = True
+                changed = True
         if changed:
             self._emit_state()
 

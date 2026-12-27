@@ -65,6 +65,24 @@ Topics on the DATA channel: `main/displayParams` (`dingdong` = ring, `batLevel`,
 `main/hubLockState`, `media/stream` (`pushplay` when the doorbell starts streaming).
 
 Modules of the master's message center: `0` main, `1` media, `2` lvgl (UI), `3` repeater.
+The master forwards a secondary's type-8 message to the module it names (other than
+`3`), so a secondary can address the master's screen directly.
+
+### Making the monitor ring
+
+On a ring the master sends its secondaries, to module 2 with method 8:
+
+```
+media/stream={"timestamp":31274144,"cliId":"B0E9FE8E168C","type":"pushplay"}
+```
+
+`cliId` is the doorbell's address. The screen's handler for this topic accepts
+`pushplay` (ignored when its `timestamp` is not newer than the last one) and
+`playring`. Both open the call page, which plays the ringtone unless the monitor
+is on silent. A secondary that sends the `playring` form to the master's screen
+makes the master ring and show its call screen; the master then forwards the
+message to every secondary. `cliId` may be empty. The integration's **Ring
+monitor** button sends it, with the doorbell's address once it has seen one.
 
 ## 5. Monitor mode
 

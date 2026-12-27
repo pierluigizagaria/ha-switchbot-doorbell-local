@@ -143,6 +143,19 @@ def monitor_view(mac: bytes, active: bool, tick_us: int) -> bytes:
     return build(MsgType.MODULE, body, u64={32: tick_us, 40: tick_us}, byte10=2)
 
 
+def ring_display(doorbell_id: str, tick_us: int) -> bytes:
+    """Make the main monitor ring and open its call screen.
+
+    The master sends ``media/stream`` to its secondaries when the doorbell rings;
+    its own screen accepts the same topic with type ``playring`` from a secondary.
+    ``doorbell_id`` (the doorbell's address as the master writes it) may be empty.
+    """
+    data = {"timestamp": tick_us // 1000 % 10**9, "cliId": doorbell_id, "type": "playring"}
+    body = struct.pack("<4I", 0, Module.LVGL, 8, 1)
+    body += b"media/stream=" + json.dumps(data, separators=(",", ":")).encode() + b"\x00"
+    return build(MsgType.MODULE, body, u64={32: tick_us, 40: tick_us}, byte10=2)
+
+
 @dataclass(slots=True)
 class ModuleMessage:
     """A parsed type-8 message: four header words plus a text payload."""

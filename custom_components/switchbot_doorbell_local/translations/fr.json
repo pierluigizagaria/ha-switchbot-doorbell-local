@@ -129,6 +129,11 @@
       "wifi_signal": {
         "name": "Signal Wi-Fi"
       }
+    },
+    "button": {
+      "ring_monitor": {
+        "name": "Faire sonner l'écran"
+      }
     }
   },
   "selector": {
@@ -136,6 +141,11 @@
       "options": {
         "manual": "Manuel"
       }
+    }
+  },
+  "exceptions": {
+    "ring_failed": {
+      "message": "L'écran n'est pas connecté, ou il a déjà sonné il y a moins de 5 secondes."
     }
   }
 }

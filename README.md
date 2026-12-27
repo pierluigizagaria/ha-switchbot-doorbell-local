@@ -153,12 +153,35 @@ the phone:
 
 This integration needs no extra setup for either.
 
+### Ringing the monitor for another doorbell
+
+The **Ring monitor** button makes the indoor monitor ring and open its call
+screen, as a press of the SwitchBot doorbell would. Use it to have the monitor
+ring for another doorbell or intercom, for example:
+
+```yaml
+alias: Intercom rings the SwitchBot monitor
+triggers:
+  - trigger: state
+    entity_id: event.intercom_ding   # your other doorbell's event entity
+    not_from: [unknown, unavailable]
+actions:
+  - action: button.press
+    target:
+      entity_id: button.video_doorbell_xx_xx_ring_monitor
+```
+
+It doesn't fire this integration's doorbell event, so it doesn't start a second
+call on your phone. The monitor rings at most once every 5 seconds, and not while
+it is on silent.
+
 ## Entities and options
 
 | Entity | Notes |
 |---|---|
 | `camera.*` | live view, and a snapshot cached at each ring |
 | `event.*` | **Doorbell** (`ring`) |
+| `button.*` | **Ring monitor**: makes the indoor monitor ring and open its call screen |
 | `binary_sensor.*` | connected to monitor, live stream, call answered, talking from Home Assistant, motion, person |
 | `sensor.*` | battery, Wi‑Fi signal (disabled by default) |
 

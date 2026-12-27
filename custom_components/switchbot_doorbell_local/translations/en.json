@@ -129,6 +129,11 @@
       "wifi_signal": {
         "name": "Wi-Fi signal"
       }
+    },
+    "button": {
+      "ring_monitor": {
+        "name": "Ring monitor"
+      }
     }
   },
   "selector": {
@@ -136,6 +141,11 @@
       "options": {
         "manual": "Manual"
       }
+    }
+  },
+  "exceptions": {
+    "ring_failed": {
+      "message": "The monitor is not connected, or it was asked to ring less than 5 seconds ago."
     }
   }
 }

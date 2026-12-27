@@ -13,7 +13,7 @@ from homeassistant.helpers import entity_registry as er
 from .const import DOMAIN
 from .hub import DoorbellHub
 
-PLATFORMS = [Platform.BINARY_SENSOR, Platform.CAMERA, Platform.EVENT, Platform.SENSOR]
+PLATFORMS = [Platform.BINARY_SENSOR, Platform.BUTTON, Platform.CAMERA, Platform.EVENT, Platform.SENSOR]
 
 type DoorbellConfigEntry = ConfigEntry[DoorbellHub]
 
