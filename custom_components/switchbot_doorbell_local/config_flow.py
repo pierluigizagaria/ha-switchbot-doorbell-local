@@ -29,7 +29,6 @@ from homeassistant.helpers.selector import (
     BooleanSelector,
     NumberSelector,
     NumberSelectorConfig,
-    SelectOptionDict,
     SelectSelector,
     SelectSelectorConfig,
     SelectSelectorMode,
@@ -58,7 +57,6 @@ from .const import (
 from .protocol.camera_account import (
     CameraAccountError,
     best_stream,
-    stream_label,
     stream_name,
 )
 from .protocol.blekey import BleKeyError, fetch_repeater_info
@@ -415,27 +413,24 @@ class DoorbellOptionsFlow(OptionsFlow):
                     _LOGGER.error("Camera Account check failed (%s)", type(err).__name__)
                     errors["base"] = "unknown"
                 else:
-                    return await self.async_step_camera_quality()
+                    stream, info = best_stream(self._streams)
+                    if (info.width or 0) * (info.height or 0) <= SD_PIXELS:
+                        # Same as the main camera: point to the microSD mod instead.
+                        errors["base"] = "no_hd"
+                    else:
+                        return self.async_create_entry(
+                            data={**others, **camera_options(stream, info, self._streams)}
+                        )
         return self.async_show_form(
             step_id="hd_stream", data_schema=camera_account_schema(user_input or current), errors=errors,
             last_step=False,
         )
 
-    async def async_step_camera_quality(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        if user_input is not None:
-            stream, info = pick_stream(self._streams, user_input)
-            others = {key: value for key, value in self.config_entry.options.items() if key not in CAMERA_KEYS}
-            return self.async_create_entry(data={**others, **camera_options(stream, info, self._streams)})
-        default = self.config_entry.options.get(CONF_CAMERA_URL)
-        return self.async_show_form(
-            step_id="camera_quality", data_schema=quality_schema(self._streams, default),
-            description_placeholders={"streams": streams_text(self._streams)},
-        )
-
 
 # -- Camera Account helpers shared by setup and options ----------------------
 
-CONF_STREAM = "stream"
+# The secondary-monitor link already gives 640x360: below that, no HD camera.
+SD_PIXELS = 640 * 360
 CAMERA_KEYS = (CONF_CAMERA_URL, CONF_CAMERA_USERNAME, CONF_CAMERA_PASSWORD, CONF_CAMERA_INFO, CONF_CAMERA_STREAMS)
 
 
@@ -448,32 +443,6 @@ def camera_account_schema(values: Mapping[str, Any]) -> vol.Schema:
             vol.Optional(CONF_CAMERA_PASSWORD): TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD)),
         }
     )
-
-
-def quality_schema(streams: list, default: str | None = None) -> vol.Schema:
-    options = [SelectOptionDict(value=stream.url, label=stream_label(stream, info)) for stream, info in streams]
-    urls = [stream.url for stream, _ in streams]
-    if default not in urls:
-        default = best_stream(streams)[0].url
-    return vol.Schema(
-        {
-            vol.Required(CONF_STREAM, default=default): SelectSelector(
-                SelectSelectorConfig(options=options, mode=SelectSelectorMode.LIST)
-            )
-        }
-    )
-
-
-def streams_text(streams: list) -> str:
-    return "\n".join(f"- {stream_label(stream, info)}" for stream, info in streams)
-
-
-def pick_stream(streams: list, user_input: Mapping[str, Any]):
-    chosen = user_input.get(CONF_STREAM)
-    for stream, info in streams:
-        if stream.url == chosen:
-            return stream, info
-    return best_stream(streams)
 
 
 def camera_options(stream, info, streams: list) -> dict[str, Any]:

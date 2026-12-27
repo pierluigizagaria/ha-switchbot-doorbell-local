@@ -86,13 +86,6 @@
           "hd_stream": "HD-Stream einrichten (Camera Account)"
         }
       },
-      "camera_quality": {
-        "title": "Camera-Account-Stream",
-        "description": "Vom Monitor angebotene Streams:\n{streams}\n\nWähle den für die Kamera **HD-Video**. Gegensprechen bleibt auf der Hauptkamera.",
-        "data": {
-          "stream": "Stream"
-        }
-      },
       "settings": {
         "title": "Einstellungen",
         "description": "Das Öffnen eines WebRTC-Livebilds kann die Türklingel aufwecken. Deaktiviere das automatische Aufwecken bei ständig geöffneten Dashboards. Anrufe in Doorbell Companion kannst du weiterhin annehmen.",
@@ -119,7 +112,8 @@
       "cannot_connect": "Der HD-Stream des Monitors hat nicht geantwortet. Prüfe, ob Camera Account in der SwitchBot-App aktiv ist, und versuche es erneut.",
       "unknown": "Unerwarteter Fehler bei der Prüfung des Streams.",
       "doorbell_unknown": "Home Assistant sieht die Bluetooth-Adresse der Türklingel nicht, daher kann die Stream-Adresse nicht gebildet werden. Prüfe, ob ein Bluetooth-Adapter oder -Proxy in der Nähe der Klingel ist, und versuche es erneut.",
-      "not_loaded": "Die Integration läuft nicht. Warte, bis der Monitor verbunden ist, und versuche es erneut."
+      "not_loaded": "Die Integration läuft nicht. Warte, bis der Monitor verbunden ist, und versuche es erneut.",
+      "no_hd": "Der Monitor liefert nur 640×360, wie die Hauptkamera, daher wurde keine HD-Kamera hinzugefügt. Für 2K installiere die im README der Integration beschriebene microSD-Mod und versuche es erneut."
     }
   },
   "entity": {

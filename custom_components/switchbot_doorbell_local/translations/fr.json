@@ -86,13 +86,6 @@
           "hd_stream": "Configurer le flux HD (Camera Account)"
         }
       },
-      "camera_quality": {
-        "title": "Flux Camera Account",
-        "description": "Flux proposés par l'écran :\n{streams}\n\nChoisissez celui de la caméra **Vidéo HD**. L'interphone reste sur la caméra principale.",
-        "data": {
-          "stream": "Flux"
-        }
-      },
       "settings": {
         "title": "Paramètres",
         "description": "Ouvrir une vidéo en direct WebRTC peut réveiller la sonnette. Désactivez le réveil automatique pour les tableaux de bord toujours ouverts. Vous pouvez toujours répondre aux appels de Doorbell Companion.",
@@ -119,7 +112,8 @@
       "cannot_connect": "Le flux HD du moniteur n'a pas répondu. Vérifiez que Camera Account est activé dans l'app SwitchBot, puis réessayez.",
       "unknown": "Erreur inattendue lors de la vérification du flux.",
       "doorbell_unknown": "Home Assistant ne voit pas l'adresse Bluetooth de la sonnette, l'adresse du flux ne peut donc pas être construite. Vérifiez qu'un adaptateur ou proxy Bluetooth se trouve près de la sonnette, puis réessayez.",
-      "not_loaded": "L'intégration ne fonctionne pas. Attendez que le moniteur soit connecté, puis réessayez."
+      "not_loaded": "L'intégration ne fonctionne pas. Attendez que le moniteur soit connecté, puis réessayez.",
+      "no_hd": "Le moniteur ne fournit que 640×360, comme la caméra principale, aucune caméra HD n'a donc été ajoutée. Pour la 2K, installez le mod microSD décrit dans le README de l'intégration, puis réessayez."
     }
   },
   "entity": {

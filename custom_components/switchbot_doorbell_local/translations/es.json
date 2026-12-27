@@ -86,13 +86,6 @@
           "hd_stream": "Configurar emisión HD (Camera Account)"
         }
       },
-      "camera_quality": {
-        "title": "Stream de Camera Account",
-        "description": "Streams que ofrece el monitor:\n{streams}\n\nElige el de la cámara **Vídeo HD**. El intercomunicador sigue en la cámara principal.",
-        "data": {
-          "stream": "Stream"
-        }
-      },
       "settings": {
         "title": "Ajustes",
         "description": "Abrir un vídeo en directo WebRTC puede despertar el timbre. Desactiva el despertar automático en paneles siempre abiertos. Puedes seguir respondiendo a las llamadas de Doorbell Companion.",
@@ -119,7 +112,8 @@
       "cannot_connect": "La emisión HD del monitor no respondió. Comprueba que Camera Account esté activado en la app de SwitchBot y vuelve a intentarlo.",
       "unknown": "Error inesperado al comprobar el stream.",
       "doorbell_unknown": "Home Assistant no ve la dirección Bluetooth del timbre, así que no puede construir la dirección de la emisión. Comprueba que haya un adaptador o proxy Bluetooth cerca del timbre y vuelve a intentarlo.",
-      "not_loaded": "La integración no está en marcha. Espera a que el monitor esté conectado y vuelve a intentarlo."
+      "not_loaded": "La integración no está en marcha. Espera a que el monitor esté conectado y vuelve a intentarlo.",
+      "no_hd": "El monitor solo ofrece 640×360, igual que la cámara principal, así que no se ha añadido ninguna cámara HD. Para 2K instala el mod de la microSD descrito en el README de la integración y vuelve a intentarlo."
     }
   },
   "entity": {

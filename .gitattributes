@@ -1,0 +1,2 @@
+# The microSD mod runs on the monitor: keep its files byte-exact.
+extras/microsd-mod/** -text

@@ -86,13 +86,6 @@
           "hd_stream": "Configure HD stream (Camera Account)"
         }
       },
-      "camera_quality": {
-        "title": "Camera Account stream",
-        "description": "Streams the monitor offers:\n{streams}\n\nChoose the one for the **HD video** camera. Talk-back stays on the main camera.",
-        "data": {
-          "stream": "Stream"
-        }
-      },
       "settings": {
         "title": "Settings",
         "description": "Opening a WebRTC live view can wake the doorbell. Disable automatic wake for always-on dashboards. You can still answer Doorbell Companion calls.",
@@ -119,7 +112,8 @@
       "cannot_connect": "The monitor's HD stream did not answer. Check that Camera Account is on in the SwitchBot app, then try again.",
       "unknown": "Unexpected error while checking the stream.",
       "doorbell_unknown": "The doorbell's Bluetooth address isn't visible to Home Assistant, so the stream address can't be built. Check that a Bluetooth adapter or proxy is near the doorbell, then try again.",
-      "not_loaded": "The integration is not running. Wait until the monitor is connected, then try again."
+      "not_loaded": "The integration is not running. Wait until the monitor is connected, then try again.",
+      "no_hd": "The monitor only serves 640×360, the same as the main camera, so no HD camera was added. For 2K install the microSD mod described in the integration's README, then try again."
     }
   },
   "entity": {

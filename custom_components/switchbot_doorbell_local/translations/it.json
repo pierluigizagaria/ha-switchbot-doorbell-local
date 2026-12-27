@@ -86,13 +86,6 @@
           "hd_stream": "Configura stream HD (Camera Account)"
         }
       },
-      "camera_quality": {
-        "title": "Stream Camera Account",
-        "description": "Stream offerti dal monitor:\n{streams}\n\nScegli quello per la telecamera **Video HD**. L'interfono resta sulla telecamera principale.",
-        "data": {
-          "stream": "Stream"
-        }
-      },
       "settings": {
         "title": "Impostazioni",
         "description": "La diretta WebRTC può svegliare il campanello. Disattiva il risveglio automatico se usi una dashboard sempre aperta. Puoi comunque rispondere da Doorbell Companion.",
@@ -119,7 +112,8 @@
       "cannot_connect": "Lo stream HD del monitor non ha risposto. Verifica che Camera Account sia attivo nell'app SwitchBot e riprova.",
       "unknown": "Errore imprevisto durante la verifica dello stream.",
       "doorbell_unknown": "Home Assistant non vede l'indirizzo Bluetooth del campanello, quindi non può costruire l'indirizzo dello stream. Verifica che un adattatore o proxy Bluetooth sia vicino al campanello e riprova.",
-      "not_loaded": "L'integrazione non è in esecuzione. Attendi che il monitor sia collegato e riprova."
+      "not_loaded": "L'integrazione non è in esecuzione. Attendi che il monitor sia collegato e riprova.",
+      "no_hd": "Il monitor offre solo 640×360, come la telecamera principale, quindi non è stata aggiunta nessuna telecamera HD. Per il 2K installa la mod della microSD descritta nel README dell'integrazione, poi riprova."
     }
   },
   "entity": {

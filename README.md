@@ -181,8 +181,9 @@ it is on silent.
 
 The secondary-monitor link carries the stream the doorbell sends the monitor's
 480×272 screen: 640×360. The monitor also has its own RTSP server, which
-SwitchBot switches on from the app as **Camera Account**. When you set it up, the
-integration adds a second camera, **HD video**, with that stream.
+SwitchBot switches on from the app as **Camera Account**. On its own it serves
+640×360 too; with the [microSD mod](#2k-hd-stream-microsd-mod) it serves the
+doorbell's 2304×1296 stream, and the integration adds a second camera, **HD video**.
 
 1. In the SwitchBot app, open the doorbell's settings, turn on **Camera Account**
    and set a username and password.
@@ -190,9 +191,11 @@ integration adds a second camera, **HD video**, with that stream.
    **Configure HD stream (Camera Account)** and enter that username and password.
    There's no address to copy: the integration builds it from the monitor's address
    and the doorbell's Bluetooth address, which HA's Bluetooth already sees.
-3. On submit, the integration wakes the doorbell by itself, logs in once, and lists
-   the streams the monitor offers with their resolution, codec and frame rate. It
-   takes up to about a minute. Pick the one for the HD camera.
+3. On submit, the integration wakes the doorbell by itself, logs in once and checks
+   the resolution (up to about a minute). If it finds the 2K stream, it adds the
+   **HD video** camera. If the monitor only serves 640×360, the same as the main
+   camera, it adds nothing and points you to the
+   [microSD mod](#2k-hd-stream-microsd-mod), which is what gives 2K.
 
 To remove the HD camera, clear both fields.
 
@@ -210,6 +213,57 @@ Good to know:
   diagnostics and logs.
 - Leave the URL empty in the options to remove the HD camera. The password field
   is never shown back: leave it empty to keep the saved one.
+
+
+### 2K HD stream (microSD mod)
+
+Out of the box the monitor's RTSP server serves the same 640×360 stream as the
+secondary-monitor link, so the HD camera adds no detail. The doorbell does have a
+2304×1296 encoder, but the monitor only asks for it when the SwitchBot app opens
+its live view in HD, and sends that stream to the cloud. A small, optional mod on
+the **monitor's microSD card** makes the monitor's RTSP server serve the 2K stream
+instead. With it, the HD camera is **2304×1296, H.264** (`live0`). Everything else
+stays as it is: the monitor's screen, other secondary monitors and the main camera
+keep the 640×360 stream.
+
+**How it works.** At every boot the monitor runs a script it finds on the card at
+`wlab_factory_test/daemon.sh`. The mod's script copies the monitor's RTSP program
+(`kvs_app`) to RAM, changes two places in that copy, and mounts it over the
+original:
+
+1. the RTSP server reads the HD buffer instead of the SD one;
+2. when an RTSP session starts, it asks the doorbell for the main stream once (the
+   same request the app sends for HD).
+
+The monitor's flash is never written. Removing the folder and restarting the
+monitor brings everything back.
+
+**Safeguards.**
+
+- It only changes one exact build of `kvs_app` (firmware 2.02.037). It checks the
+  program's md5 and the original bytes first; on any other build, for example after
+  a SwitchBot update, it changes nothing and says so in `mod.log`.
+- If the modified program restarts three times in five minutes, the script puts the
+  original back and disables itself.
+- It installs no network service and sends nothing anywhere.
+
+**Install.**
+
+1. Take the microSD card out of the monitor (or open it in a card reader).
+2. Copy [`extras/microsd-mod/wlab_factory_test`](extras/microsd-mod) to the root of
+   the card. Keep your recordings folder as it is.
+3. Put the card back and restart the monitor.
+4. Turn on Camera Account in the SwitchBot app and set up the HD stream in the
+   integration's options: it finds `live0` at 2304×1296 and adds the HD camera.
+
+**Remove.** Delete the `wlab_factory_test` folder (or create an empty file named
+`disable` in it) and restart the monitor.
+
+**Risks.** This modifies how the monitor runs, so SwitchBot won't support it, and
+you use it at your own risk. While the HD camera is open the doorbell encodes and
+sends both streams, which uses more battery and Wi‑Fi airtime: open it when you
+want to look, don't record it around the clock. A firmware update makes the mod
+switch itself off until the patch table is updated for the new build.
 
 ## Entities and options
 
