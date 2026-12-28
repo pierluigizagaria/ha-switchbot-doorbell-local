@@ -37,6 +37,7 @@ MONITOR_REFRESH = 4.0  # renew before the monitor's five-second countdown expire
 MONITOR_RETRY_DELAY = 15.0  # a reconnecting background client must not reset the battery limit
 MONITOR_WARNING = 15.0
 NO_VIDEO_WARNING = 10.0  # seconds after a view request with no video from the monitor
+NO_VIDEO_RETRY = 6.0  # no video this long: withdraw the request and ask again, once
 HD_GONE = 3.0  # an HD gap this long: wait for the next HD keyframe before sending more
 HD_WAIT = 12.0  # no HD keyframe this long after a player came: serve SD to it instead
 HD_LINGER = 10.0  # keep reading the HD stream this long after its last player left
@@ -125,6 +126,7 @@ class DoorbellBridge:
         self._last_voice = 0.0
         self._video_deadline: float | None = None
         self._monitor_started = 0.0
+        self._rerequested = False
         self._first_video_logged = True
         self._watch: asyncio.Task | None = None
 
@@ -167,11 +169,10 @@ class DoorbellBridge:
             self._hd_stop = None
         if self._hd_puller is None:
             return
+        _LOGGER.debug("HD path: %s", "player connected" if active else "no players")
         if active:
             if self._hd_mode == "sd" or not self._hd_puller.running:
                 self._reset_hd_path()
-            elif self._hd_mode == "wait":
-                self._hd_since = time.monotonic()  # the SD fallback counts from the player
             self._hd_puller.start()
         else:
             self._hd_stop = asyncio.get_running_loop().call_later(HD_LINGER, self._stop_hd_puller)
@@ -324,12 +325,16 @@ class DoorbellBridge:
         if not self.rtsp_hd.sessions or self._hd_mode == "hd":
             return
         if self._hd_mode == "wait":
-            if now - self._hd_since < HD_WAIT:
+            # Count from the later of the HD reader's start and this view's
+            # request: a player reconnecting (go2rtc retries a silent source)
+            # must not restart the clock, nor may a ring that came earlier.
+            since = max(self._hd_since, self._monitor_started)
+            if now - since < HD_WAIT:
                 return
             kinds = {nal[0] & 0x1F for nal in split_annexb(msg.body)}
             if 5 not in kinds or 7 not in kinds:
                 return
-            _LOGGER.debug("HD path: no HD stream after %.0f s, serving SD to this player", now - self._hd_since)
+            _LOGGER.debug("HD path: no HD stream after %.0f s, serving SD to this player", now - since)
             self._hd_mode = "sd"
         self.rtsp_hd.push_video(msg.body, source_us)
 
@@ -412,6 +417,7 @@ class DoorbellBridge:
         now = time.monotonic()
         self._monitor_started = now
         self._first_video_logged = False
+        self._rerequested = False
         _LOGGER.debug("Asking the monitor for video")
         self._monitor_deadline = now + self.monitor_timeout
         self._next_refresh = now + MONITOR_REFRESH
@@ -488,6 +494,18 @@ class DoorbellBridge:
         if not self.views.active and not self.client.talk_requested:
             self._end_monitor("no active requests")
             return
+        if (
+            not self._first_video_logged
+            and not self._rerequested
+            and now - self._monitor_started >= NO_VIDEO_RETRY
+            and self.client.connected
+        ):
+            # Sometimes the monitor takes the request but never wakes the
+            # doorbell; closing and reopening the view fixes it, so do that.
+            self._rerequested = True
+            _LOGGER.debug("No video %.0f s after asking: asking the monitor again", now - self._monitor_started)
+            self.client.set_monitor(False)
+            self._next_refresh = now + 1.0
         if (
             not self._first_video_logged
             and now - self._monitor_started >= NO_VIDEO_WARNING

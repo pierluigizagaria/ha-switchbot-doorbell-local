@@ -288,3 +288,16 @@ def test_a_ring_prepares_the_hd_stream_and_an_answer_gets_it_at_once(monkeypatch
     hub._hd_viewers(True)  # the answer: no reset, frames keep flowing
     hub._hd_frame(annexb(P), 33_000)
     assert hub.hd_live and hub.rtsp_hd.push_video.call_count == 2
+
+
+def test_a_reconnecting_player_does_not_restart_the_sd_fallback_clock(monkeypatch):
+    hub, clock = make_bridge(monkeypatch)
+    loop = SimpleNamespace(call_later=lambda delay, fn: Mock())
+    monkeypatch.setattr(bridge.asyncio, "get_running_loop", lambda: loop)
+    hub._monitor_started = clock.now
+    clock.now += bridge.HD_WAIT - 1
+    hub._hd_viewers(False)
+    hub._hd_viewers(True)  # go2rtc retrying a silent source
+    clock.now += 2
+    hub._video(sd(SPS, PPS, IDR))
+    assert hub.rtsp_hd.push_video.call_count == 1  # SD served, clock not restarted

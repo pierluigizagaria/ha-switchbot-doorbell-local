@@ -167,7 +167,7 @@ class RtspPuller:
             except asyncio.CancelledError:
                 raise
             except (OSError, PullError, asyncio.IncompleteReadError, asyncio.LimitOverrunError, TimeoutError) as err:
-                _LOGGER.debug("HD stream not available (%s); retrying", type(err).__name__)
+                _LOGGER.debug("HD stream not available (%s %s); retrying", type(err).__name__, err)
             finally:
                 self.connected = False
             await asyncio.sleep(RETRY)

@@ -18,6 +18,8 @@ MAC = bytes.fromhex("020304050607")
 def kit(monkeypatch):
     clock = SimpleNamespace(now=100.0)
     monkeypatch.setattr(bridge, "time", SimpleNamespace(monotonic=lambda: clock.now))
+    # These scenarios never deliver video; the no-video retry has its own test.
+    monkeypatch.setattr(bridge, "NO_VIDEO_RETRY", 1e9)
     hub = bridge.DoorbellBridge("127.0.0.1", MAC, AsyncMock(), monitor_timeout=30, on_monitor_warning=Mock())
     hub.client._channels = {1: Mock(), 2: Mock()}
     hub.client._set_connected(True)
@@ -638,3 +640,18 @@ async def test_unload_cancels_pending_bluetooth_renewal(master):
     finally:
         await secondary.stop()
     assert cancelled.is_set() and secondary._renewal is None
+
+
+def test_no_video_withdraws_and_repeats_the_request_once(kit, monkeypatch):
+    hub, clock = kit
+    monkeypatch.setattr(bridge, "NO_VIDEO_RETRY", 6.0)
+    hub._viewers_changed(True)
+    clock.now = 100 + bridge.NO_VIDEO_RETRY + 0.5
+    hub._tick(clock.now)
+    assert [m.data["countDown"] for m in sent(hub)] == [5, 0]
+    clock.now += 1.0
+    hub._tick(clock.now)
+    assert [m.data["countDown"] for m in sent(hub)] == [5, 0, 5]
+    clock.now += bridge.NO_VIDEO_RETRY  # only once per request
+    hub._tick(clock.now)
+    assert [m.data["countDown"] for m in sent(hub)].count(0) == 1
